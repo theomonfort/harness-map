@@ -1,0 +1,8 @@
+*
+!.gitignore
+!README.md
+!extension.mjs
+!instructions.mjs
+!scan.mjs
+!ui.html
+!usage.mjs

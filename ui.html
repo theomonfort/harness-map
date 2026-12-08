@@ -1,0 +1,417 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Harness Map</title>
+<style>
+:root {
+  --status-bar-color: var(--background-color-default, #ffffff);
+  --bg: var(--background-color-default, #ffffff);
+  --fg: var(--text-color-default, #1f2328);
+  --muted: var(--text-color-muted, #59636e);
+  --border: var(--border-color-default, #d1d9e0);
+  --run: var(--true-color-green, #1a7f37);
+  --run-muted: var(--true-color-green-muted, rgba(26,127,55,.15));
+  --cur: var(--true-color-blue, #0969da);
+  --cur-muted: var(--true-color-blue-muted, rgba(9,105,218,.12));
+  --old: var(--true-color-purple, #8250df);
+  --old-muted: var(--true-color-purple-muted, rgba(130,80,223,.12));
+  --warn: var(--true-color-orange, #bc4c00);
+  --k-agent: var(--true-color-green, #1a7f37);
+  --k-skill: var(--true-color-purple, #8250df);
+  --k-mcp: var(--true-color-blue, #0969da);
+  --k-ctx: var(--true-color-orange, #bc4c00);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  font-size: var(--text-body-medium, 14px); line-height: var(--leading-body-medium, 20px); }
+header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); padding: 10px 16px 8px; }
+.title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+h1 { margin: 0; font-size: var(--text-title-small, 16px); font-weight: var(--font-weight-semibold, 600); }
+.sub { color: var(--muted); font-size: 12px; }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live.on .dot { background: var(--run); box-shadow: 0 0 0 3px var(--run-muted); }
+.bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.chip { border: 1px solid var(--border); background: transparent; color: var(--fg); border-radius: 999px; padding: 1px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.chip[aria-pressed="false"] { color: var(--muted); opacity: .6; }
+.chip:focus-visible, .card:focus-visible { outline: 2px solid var(--color-focus-outline, var(--cur)); outline-offset: 2px; }
+.sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-left: auto; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 2px solid var(--border); }
+.legend .l-run::before { border-color: var(--run); background: var(--run-muted); }
+.legend .l-cur::before { border-color: var(--cur); }
+.legend .l-old::before { border-color: var(--old); border-style: dashed; }
+.trace-hint { color: var(--muted); font-size: 12px; }
+main { position: relative; padding: 14px 16px 40px 40px; }
+#edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.cols { position: relative; display: grid; grid-template-columns: repeat(4, minmax(170px, 1fr)); column-gap: 64px; align-items: start; }
+.col h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: var(--font-weight-semibold, 600); display: flex; justify-content: space-between; }
+.group { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
+.card { position: relative; border: 1.5px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; background: var(--bg); cursor: pointer; transition: border-color .2s, box-shadow .2s, opacity .2s; }
+.card.k-agent { border-left-color: var(--k-agent); }
+.card.k-skill { border-left-color: var(--k-skill); }
+.card.k-mcp { border-left-color: var(--k-mcp); }
+.card.k-instruction, .card.k-hook, .card.k-extension { border-left-color: var(--k-ctx); padding: 4px 10px; }
+.card.k-session { border-width: 2px; border-left-width: 4px; padding: 10px 12px; }
+.card .name { font-weight: var(--font-weight-semibold, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .meta { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); }
+.card .meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tag { font-family: var(--font-mono, ui-monospace, monospace); font-size: 10px; letter-spacing: .06em; }
+.tag.missing { color: var(--warn); }
+.badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.badge { font-size: 10px; border-radius: 999px; padding: 0 6px; line-height: 16px; }
+.b-run { background: var(--run); color: var(--color-white, #fff); }
+.b-cur { background: var(--cur-muted); color: var(--cur); }
+.b-old { background: var(--old-muted); color: var(--old); }
+.card.idle { opacity: .72; }
+.card.missing { border-style: dashed; opacity: .8; }
+.card.s-old { border-color: var(--old); border-style: dashed; opacity: 1; }
+.card.s-cur { border-color: var(--cur); border-style: solid; opacity: 1; }
+.card.s-turn { border-color: var(--run); box-shadow: 0 0 0 3px var(--run-muted); opacity: 1; }
+.card.s-run { border-color: var(--run); animation: pulse 1.4s ease-in-out infinite; opacity: 1; }
+.card.k-agent.s-old, .card.k-agent.s-cur, .card.k-agent.s-turn, .card.k-agent.s-run { border-left-color: var(--k-agent); }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 2px var(--run-muted); } 50% { box-shadow: 0 0 0 7px var(--run-muted); } }
+@media (prefers-reduced-motion: reduce) { .card.s-run { animation: none; box-shadow: 0 0 0 4px var(--run-muted); } .e-run { animation: none !important; } }
+path.e { fill: none; stroke-width: 1.5; }
+path.e-static { stroke: var(--border); stroke-dasharray: 3 4; }
+path.e-old { stroke: var(--old); stroke-dasharray: 6 4; opacity: .7; }
+path.e-cur { stroke: var(--cur); stroke-width: 2; }
+path.e-run { stroke: var(--run); stroke-width: 2.5; stroke-dasharray: 8 5; animation: flow 0.8s linear infinite; }
+#edges.tracing path.e:not(.trace-edge) { opacity: .12; }
+#edges.tracing path.e.trace-edge { opacity: 1; }
+@keyframes flow { to { stroke-dashoffset: -13; } }
+#detail { position: fixed; right: 12px; bottom: 12px; max-width: 380px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); display: none; z-index: 10; }
+#detail.show { display: block; }
+#detail code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; word-break: break-all; color: var(--muted); }
+#detail .close { float: right; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
+.empty { color: var(--muted); font-size: 12px; font-style: italic; }
+#err { color: var(--warn); padding: 16px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1 id="repo">Harness</h1>
+    <span class="sub" id="branch"></span>
+    <span class="live" id="live"><span class="dot"></span><span id="liveText">connecting…</span></span>
+  </div>
+  <div class="bar" id="bar">
+    <button class="chip" data-src="repo">Repo</button>
+    <button class="chip" data-src="user">Local</button>
+    <button class="chip" data-src="plugin">Plugins</button>
+    <button class="chip" data-src="builtin">Built-in</button>
+    <span class="sep"></span>
+    <button class="chip" data-opt="usedOnly">Used only</button>
+    <button class="chip" data-opt="context">Context column</button>
+    <div class="legend">
+      <span class="l-run">Running / this turn</span>
+      <span class="l-cur">This session</span>
+      <span class="l-old">Earlier sessions</span>
+    </div>
+    <span class="trace-hint">Hover or focus a card to trace</span>
+  </div>
+</header>
+<div id="err"></div>
+<main id="main">
+  <svg id="edges"></svg>
+  <div class="cols" id="cols"></div>
+</main>
+<div id="detail" role="dialog" aria-live="polite"></div>
+<script>
+const SOURCE_ORDER = ["repo", "user", "plugin", "builtin", "runtime", "missing"];
+const SOURCE_TAG = { repo: "REPO", user: "LOCAL", plugin: "PLUGIN", builtin: "BUILT-IN", runtime: "RUNTIME", missing: "NOT CONFIGURED" };
+const KIND_LABEL = { session: "Main agent", agent: "Agent", skill: "Skill", mcp: "MCP server", instruction: "Instructions", hook: "Hooks", extension: "Extension" };
+const COLUMNS = [
+  { key: "orchestration", title: "Session & agents", kinds: ["session", "agent"] },
+  { key: "context", title: "Instructions & context", kinds: ["instruction", "hook", "extension"] },
+  { key: "skill", title: "Skills", kinds: ["skill"] },
+  { key: "mcp", title: "MCP servers", kinds: ["mcp"] },
+];
+const prefs = Object.assign({ repo: true, user: true, plugin: false, builtin: true, usedOnly: false, context: true },
+  JSON.parse(localStorage.getItem("harness-map-prefs") || "{}"));
+let state = null;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function ago(iso) {
+  if (!iso) return "";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.round(s / 60) + "m ago";
+  if (s < 86400) return Math.round(s / 3600) + "h ago";
+  return Math.round(s / 86400) + "d ago";
+}
+
+function nodeState(n) {
+  const live = state.live, hist = state.history;
+  if (live.running.includes(n.id) || (n.id === "session:session" && live.tracking)) return "run";
+  if (live.turn.includes(n.id)) return "turn";
+  if (live.nodes[n.id]) return "cur";
+  if (hist.nodes[n.id]) return "old";
+  return "idle";
+}
+const isUsed = (n) => nodeState(n) !== "idle";
+
+function visible(n) {
+  if (n.kind === "session") return true;
+  if (!prefs.context && ["instruction", "hook", "extension"].includes(n.kind)) return false;
+  if (isUsed(n)) return true;
+  if (prefs.usedOnly) return false;
+  if (n.source === "missing") return true;
+  const src = n.source === "runtime" ? "builtin" : n.source;
+  return prefs[src] !== false;
+}
+
+function syncChips() {
+  document.querySelectorAll(".chip").forEach((b) => {
+    const k = b.dataset.src || b.dataset.opt;
+    b.setAttribute("aria-pressed", String(!!prefs[k]));
+  });
+}
+
+function cardHtml(n) {
+  const st = nodeState(n);
+  const live = state.live.nodes[n.id], hist = state.history.nodes[n.id];
+  const badges = [];
+  if (state.live.running.includes(n.id)) badges.push('<span class="badge b-run">running</span>');
+  else if (st === "turn") badges.push('<span class="badge b-run">in use</span>');
+  if (live) badges.push(`<span class="badge b-cur">×${live.count} this session</span>`);
+  if (hist) badges.push(`<span class="badge b-old">×${hist.count} earlier · ${esc(ago(hist.last))}</span>`);
+  let sub = KIND_LABEL[n.kind];
+  if (n.kind === "session") sub = state.live.tracking ? (state.live.model ? `Main agent · ${esc(state.live.model)}` : "Main agent") : "Not this session's repo";
+  else if (n.kind === "agent" && n.source !== "builtin" && n.source !== "runtime") sub = "Custom agent";
+  else if (n.kind === "agent") sub = "Built-in agent";
+  else if (n.kind === "instruction") sub = n.meta?.always ? "Always loaded" : n.meta?.applyTo ? "applyTo " + esc(n.meta.applyTo) : "Instructions";
+  const tag = n.source === "plugin" && n.plugin ? `PLUGIN · ${esc(n.plugin)}` : SOURCE_TAG[n.source] || esc(n.source);
+  const classes = ["card", "k-" + n.kind, "s-" + st, st === "idle" ? "idle" : "", n.source === "missing" ? "missing" : ""].join(" ");
+  return `<div class="${classes}" role="button" tabindex="0" data-id="${esc(n.id)}" title="${esc(n.description)}">
+    <div class="name">${esc(n.label)}</div>
+    <div class="meta"><span>${sub}</span><span class="tag ${n.source === "missing" ? "missing" : ""}">${tag}</span></div>
+    ${badges.length ? `<div class="badges">${badges.join("")}</div>` : ""}
+  </div>`;
+}
+
+function render() {
+  if (!state) return;
+  document.getElementById("repo").textContent = "Harness · " + state.repo.name;
+  document.getElementById("branch").textContent = state.repo.branch ? "⎇ " + state.repo.branch : "";
+  const liveEl = document.getElementById("live");
+  liveEl.classList.toggle("on", state.live.tracking);
+  document.getElementById("liveText").textContent = state.live.tracking
+    ? `Live · ${state.history.sessions} earlier session${state.history.sessions === 1 ? "" : "s"} recorded`
+    : "Static view (live tracking only for the session's repo)";
+
+  const cols = COLUMNS.filter((c) => c.key !== "context" || prefs.context);
+  const colsEl = document.getElementById("cols");
+  const focused = document.activeElement?.closest?.(".card");
+  const focusedId = focused && colsEl.contains(focused) ? focused.dataset.id : null;
+  colsEl.style.gridTemplateColumns = `repeat(${cols.length}, minmax(170px, 1fr))`;
+  colsEl.innerHTML = cols.map((c) => {
+    const nodes = state.nodes.filter((n) => c.kinds.includes(n.kind) && visible(n));
+    const total = state.nodes.filter((n) => c.kinds.includes(n.kind)).length;
+    let html = `<div class="col" data-col="${c.key}"><h2><span>${c.title}</span><span>${nodes.length}/${total}</span></h2>`;
+    if (c.key === "orchestration") {
+      html += nodes.filter((n) => n.kind === "session").map(cardHtml).join("");
+      for (const src of SOURCE_ORDER) {
+        const group = nodes.filter((n) => n.kind === "agent" && n.source === src)
+          .sort((a, b) => (isUsed(b) - isUsed(a)) || a.label.localeCompare(b.label));
+        if (group.length) html += `<div class="group">${SOURCE_TAG[src]}</div>` + group.map(cardHtml).join("");
+      }
+    } else if (c.key === "context") {
+      const order = ["instruction", "hook", "extension"];
+      for (const kind of order) {
+        const group = nodes.filter((n) => n.kind === kind);
+        if (!group.length) continue;
+        if (kind !== "session") html += `<div class="group">${KIND_LABEL[kind]}</div>`;
+        html += group.map(cardHtml).join("");
+      }
+    } else {
+      for (const src of SOURCE_ORDER) {
+        const group = nodes.filter((n) => n.source === src).sort((a, b) => (isUsed(b) - isUsed(a)) || a.label.localeCompare(b.label));
+        if (!group.length) continue;
+        html += `<div class="group">${SOURCE_TAG[src]}</div>` + group.map(cardHtml).join("");
+      }
+      if (!nodes.length) html += '<div class="empty">Nothing to show</div>';
+    }
+    return html + "</div>";
+  }).join("");
+  if (focusedId) colsEl.querySelector(`.card[data-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
+  requestAnimationFrame(drawEdges);
+}
+
+function edgeList() {
+  const map = new Map();
+  const put = (from, to, cls) => {
+    const key = from + "|" + to;
+    const rank = { static: 0, old: 1, cur: 2, run: 3 };
+    if (!map.has(key) || rank[cls] > rank[map.get(key).cls]) map.set(key, { from, to, cls });
+  };
+  for (const e of state.edges) put(e.from, e.to, "static");
+  for (const k of Object.keys(state.history.edges)) { const [f, t] = k.split("|"); put(f, t, "old"); }
+  for (const k of Object.keys(state.live.edges)) { const [f, t] = k.split("|"); put(f, t, "cur"); }
+  for (const k of state.live.turn) if (k.includes("|")) { const [f, t] = k.split("|"); put(f, t, "run"); }
+  for (const id of state.live.running) put("session:session", id, "run");
+  return [...map.values()];
+}
+
+function drawEdges() {
+  if (!state) return;
+  const svg = document.getElementById("edges");
+  const main = document.getElementById("main");
+  const cols = document.getElementById("cols");
+  let base = main.getBoundingClientRect();
+  const rect = (id) => {
+    const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const col = el.closest(".col");
+    return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, col: [...col.parentNode.children].indexOf(col) };
+  };
+  const gaps = new Map();
+  const lane = (gap, key) => {
+    if (!gaps.has(gap)) gaps.set(gap, new Map());
+    const lanes = gaps.get(gap);
+    if (!lanes.has(key)) lanes.set(key, lanes.size);
+    return lanes.get(key);
+  };
+  const edges = edgeList()
+    .sort((a, b) => ["static", "old", "cur", "run"].indexOf(a.cls) - ["static", "old", "cur", "run"].indexOf(b.cls))
+    .filter((e) => rect(e.from) && rect(e.to));
+  let longEdges = 0;
+  for (const e of edges) {
+    const a = rect(e.from), b = rect(e.to);
+    const direction = Math.sign(b.col - a.col);
+    if (!direction) continue;
+    e.sourceGap = direction > 0 ? a.col : a.col - 1;
+    e.sourceLane = lane(e.sourceGap, `source:${e.from}`);
+    if (Math.abs(b.col - a.col) > 1) {
+      e.targetGap = direction > 0 ? b.col - 1 : b.col;
+      e.targetLane = lane(e.targetGap, `target:${e.to}`);
+      e.routeLane = longEdges++;
+    }
+  }
+  const maxLanes = Math.max(0, ...[...gaps.values()].map((g) => g.size));
+  const gap = Math.max(68, 46 + (maxLanes - 1) * 8);
+  const corridor = longEdges ? 16 + longEdges * 9 : 0;
+  if (cols.style.columnGap !== `${gap}px`) cols.style.columnGap = `${gap}px`;
+  if (cols.style.paddingTop !== `${corridor}px`) cols.style.paddingTop = `${corridor}px`;
+  base = main.getBoundingClientRect();
+  svg.setAttribute("width", main.scrollWidth);
+  svg.setAttribute("height", main.scrollHeight);
+  const laneX = (gapIndex, index) => cols.children[gapIndex].getBoundingClientRect().right - base.left + 22 + index * 8;
+  const corridorTop = cols.getBoundingClientRect().top - base.top;
+  const paths = [];
+  for (const e of edges) {
+    const a = rect(e.from), b = rect(e.to);
+    if (!a || !b) continue;
+    let d;
+    if (b.col === a.col) {
+      const x = a.x - 2, off = 24;
+      d = `M${x},${a.y + a.h / 2} H${x - off} V${b.y + b.h / 2} H${x - 4}`;
+    } else {
+      const forward = b.col > a.col;
+      const x1 = forward ? a.x + a.w : a.x, y1 = a.y + a.h / 2;
+      const x2 = forward ? b.x - 4 : b.x + b.w + 4, y2 = b.y + b.h / 2;
+      const startLane = laneX(e.sourceGap, e.sourceLane);
+      if (e.routeLane === undefined) {
+        d = `M${x1},${y1} H${startLane} V${y2} H${x2}`;
+      } else {
+        const endLane = laneX(e.targetGap, e.targetLane);
+        const y = corridorTop + 8 + e.routeLane * 9;
+        d = `M${x1},${y1} H${startLane} V${y} H${endLane} V${y2} H${x2}`;
+      }
+    }
+    paths.push(`<path class="e e-${e.cls}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${d}" marker-end="url(#m-${e.cls})"/>`);
+  }
+  const marker = (cls, color) => `<marker id="m-${cls}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker>`;
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n) => cs.getPropertyValue(n).trim();
+  svg.innerHTML = `<defs>${marker("static", v("--border"))}${marker("old", v("--old"))}${marker("cur", v("--cur"))}${marker("run", v("--run"))}</defs>${paths.join("")}`;
+  traceCard(document.querySelector(".card:hover")?.dataset.id || document.activeElement?.closest?.(".card")?.dataset.id);
+}
+
+function traceCard(id) {
+  const svg = document.getElementById("edges");
+  const paths = [...svg.querySelectorAll("path.e")];
+  const hasLinks = id && paths.some((path) => path.dataset.from === id || path.dataset.to === id);
+  svg.classList.toggle("tracing", !!hasLinks);
+  for (const path of paths) path.classList.toggle("trace-edge", !!hasLinks && (path.dataset.from === id || path.dataset.to === id));
+}
+
+function showDetail(id) {
+  const n = state.nodes.find((x) => x.id === id);
+  const el = document.getElementById("detail");
+  if (!n) { el.classList.remove("show"); return; }
+  const live = state.live.nodes[id], hist = state.history.nodes[id];
+  const describe = (edge, neighbor) => {
+    const node = state.nodes.find((x) => x.id === neighbor);
+    const source = edge.cls === "static" ? "static" : edge.cls === "old" ? "earlier" : "this session";
+    return `${node?.label || neighbor} (${source})`;
+  };
+  const connections = edgeList();
+  const callers = connections.filter((edge) => edge.to === id).map((edge) => describe(edge, edge.from));
+  const targets = connections.filter((edge) => edge.from === id).map((edge) => describe(edge, edge.to));
+  el.innerHTML = `<button class="close" aria-label="Close">×</button>
+    <div><b>${esc(n.label)}</b> <span class="sub">${KIND_LABEL[n.kind]} · ${esc(n.sources.map((s) => SOURCE_TAG[s] || s).join(", "))}${n.plugin ? " · " + esc(n.plugin) : ""}</span></div>
+    ${n.description ? `<p>${esc(n.description)}</p>` : ""}
+    ${n.path ? `<code>${esc(n.path)}</code>` : ""}
+    <p>${live ? `This session: ×${live.count}, last ${esc(ago(live.last))}<br>` : ""}${hist ? `Earlier: ×${hist.count} in ${hist.sessions} session(s), last ${esc(ago(hist.last))}<br>` : ""}${callers.length ? `From: ${esc([...new Set(callers)].join(", "))}<br>` : ""}${targets.length ? `To: ${esc([...new Set(targets)].join(", "))}<br>` : ""}${!live && !hist ? "Not used yet." : ""}</p>`;
+  el.classList.add("show");
+  el.querySelector(".close").onclick = () => el.classList.remove("show");
+}
+
+document.getElementById("bar").addEventListener("click", (e) => {
+  const b = e.target.closest(".chip");
+  if (!b) return;
+  const k = b.dataset.src || b.dataset.opt;
+  prefs[k] = !prefs[k];
+  localStorage.setItem("harness-map-prefs", JSON.stringify(prefs));
+  syncChips();
+  render();
+});
+document.getElementById("cols").addEventListener("click", (e) => {
+  const c = e.target.closest(".card");
+  if (c) showDetail(c.dataset.id);
+});
+document.getElementById("cols").addEventListener("pointerover", (e) => {
+  const card = e.target.closest(".card");
+  if (card && !card.contains(e.relatedTarget)) traceCard(card.dataset.id);
+});
+document.getElementById("cols").addEventListener("pointerout", (e) => {
+  const card = e.target.closest(".card");
+  if (card && !card.contains(e.relatedTarget)) traceCard(document.activeElement?.closest?.(".card")?.dataset.id);
+});
+document.getElementById("cols").addEventListener("focusin", (e) => {
+  const card = e.target.closest(".card");
+  if (card) traceCard(card.dataset.id);
+});
+document.getElementById("cols").addEventListener("focusout", () => {
+  requestAnimationFrame(() => traceCard(document.querySelector(".card:hover")?.dataset.id || document.activeElement?.closest?.(".card")?.dataset.id));
+});
+document.getElementById("cols").addEventListener("keydown", (e) => {
+  const c = e.target.closest(".card");
+  if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showDetail(c.dataset.id); }
+});
+new ResizeObserver(() => requestAnimationFrame(drawEdges)).observe(document.getElementById("main"));
+syncChips();
+
+function connect() {
+  const es = new EventSource("events");
+  es.onmessage = (e) => {
+    state = JSON.parse(e.data);
+    document.getElementById("err").style.display = "none";
+    render();
+  };
+  es.addEventListener("failure", (e) => {
+    const el = document.getElementById("err");
+    el.textContent = "Scan failed: " + JSON.parse(e.data);
+    el.style.display = "block";
+  });
+  es.onerror = () => { document.getElementById("liveText").textContent = "reconnecting…"; };
+}
+connect();
+setInterval(() => state && render(), 60000);
+</script>
+</body>
+</html>
