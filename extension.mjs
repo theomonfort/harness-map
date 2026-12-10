@@ -3,13 +3,14 @@
 // instructions, hooks, extensions) and highlights what this session is using.
 
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { scanHarness, resolveRepo, nodeId, extensionNodeId, norm } from "./scan.mjs";
 import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
-import { createInstructionTracker, editedPaths, readPaths, priorSystemPrompts, priorEvents } from "./instructions.mjs";
+import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
+import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SESSION_NODE = "session:session";
@@ -23,21 +24,47 @@ const ownRepo = resolveRepo(sessionCwd);
 let sessionId = "unknown";
 let usage = null; // persisted this-session usage
 const turnActive = new Set(); // node ids and "from|to" edge keys touched since the last user message
+const turnUsage = new Set(); // same shape as turnActive, excluding passive canvas presence
 const runningAgents = new Map(); // task toolCallId -> agent node id
 const agentIdToNode = new Map(); // sub-agent instance id -> agent node id
 const taskTargets = new Map(); // task toolCallId -> agent node id (before start)
+const taskCallers = new Map(); // task toolCallId -> parent actor
+const runningParents = new Map(); // running task toolCallId -> parent actor
+let rootProcessing = false;
+let replaying = false;
 let selectedAgent = null;
 let model = null;
 let saveTimer = null;
 const instr = createInstructionTracker(ownRepo.root || sessionCwd);
 const inForce = new Set(); // always-loaded instructions present in the main system prompt
 const instrTurn = new Set(); // "caller|id" instruction touches already counted this turn
+const matchingInstructions = new Set();
+const fusion = createFusionTracker();
+let fusionSelectionRequest = 0;
 
-function touchInstruction(id, caller, extra) {
+async function refreshFusionSelection() {
+    const request = ++fusionSelectionRequest;
+    let current;
+    try {
+        current = await session.rpc.model.getCurrent();
+    } catch {
+        // Older runtimes may not expose a model snapshot.
+    }
+    if (request === fusionSelectionRequest && fusion.setSelection(current)) broadcastAll();
+}
+
+function touchInstruction(id, caller, extra, contextOnly = false) {
+    if (!id) return;
     const key = `${caller}|${id}`;
-    if (instrTurn.has(key)) return;
+    if (instrTurn.has(key)) {
+        if (!contextOnly && !turnUsage.has(key)) {
+            markTurn(turnUsage, id, caller);
+            broadcastAll();
+        }
+        return;
+    }
     instrTurn.add(key);
-    touch(id, caller, extra);
+    touch(id, caller, extra, contextOnly);
 }
 
 // ---- extension usage: canvases opened/driven, open panels, declared tools -----------
@@ -100,7 +127,7 @@ function touchExtension(extensionId, caller) {
     if (!id) return null;
     const source = id.split(":")[1];
     const extra = knownExtensions.has(id) ? undefined : ["extension", String(extensionId).split(":").at(-1), { source: source === "repo" ? "repo" : source }];
-    touchInstruction(id, caller, extra);
+    touchInstruction(id, caller, extra, true);
     return id;
 }
 
@@ -198,13 +225,9 @@ function callerOf(event) {
     const agentId = event.agentId;
     if (!agentId) return SESSION_NODE;
     if (agentIdToNode.has(agentId)) return agentIdToNode.get(agentId);
-    // Bind an unknown sub-agent instance only when the attribution is unambiguous.
-    if (runningAgents.size === 1) {
-        const only = [...runningAgents.values()][0];
-        agentIdToNode.set(agentId, only);
-        return only;
-    }
-    return SESSION_NODE;
+    const id = "agent:unattributed";
+    rememberExtra(id, "agent", "Unattributed subagent", { description: "A subagent event was observed without a matching start event." });
+    return id;
 }
 
 function rememberExtra(id, kind, name, info = {}) {
@@ -213,19 +236,30 @@ function rememberExtra(id, kind, name, info = {}) {
     }
 }
 
-function touch(id, caller, extra) {
+function markTurn(turn, id, caller) {
+    turn.add(id);
+    if (caller && caller !== id) {
+        turn.add(caller);
+        turn.add(`${caller}|${id}`);
+    }
+}
+
+function touch(id, caller, extra, contextOnly = false) {
     if (!id || !usage) return;
     if (extra) rememberExtra(id, ...extra);
+    markTurn(turnActive, id, caller);
+    if (!contextOnly) markTurn(turnUsage, id, caller);
+    if (replaying) return;
     const now = new Date().toISOString();
     const u = (usage.nodes[id] ||= { count: 0, first: now, last: now });
     u.count += 1;
+    if (id.startsWith("instruction:")) u.observed = (u.observed || 0) + 1;
     u.last = now;
-    turnActive.add(id);
     if (caller && caller !== id) {
         const e = (usage.edges[`${caller}|${id}`] ||= { count: 0, last: now });
         e.count += 1;
+        if (id.startsWith("instruction:")) e.observed = (e.observed || 0) + 1;
         e.last = now;
-        turnActive.add(`${caller}|${id}`);
     }
     scheduleSave();
     broadcastAll();
@@ -233,14 +267,35 @@ function touch(id, caller, extra) {
 
 function onEvent(event) {
     if (!usage) return;
+    if (fusion.observe(event, replaying)) broadcastAll();
     const d = event.data || {};
     switch (event.type) {
+        case "session.model_change":
+        case "session.auto_mode_resolved":
+            if (!replaying && !event.agentId) void refreshFusionSelection();
+            break;
         case "user.message":
+            if (event.agentId) break;
+            rootProcessing = true;
             turnActive.clear();
+            turnUsage.clear();
+            turnActive.add(SESSION_NODE);
             instrTurn.clear();
-            for (const id of inForce) touchInstruction(id, SESSION_NODE);
+            matchingInstructions.clear();
             for (const ext of openCanvasExtensions(d.transformedContent || d.content)) touchExtension(ext, SESSION_NODE);
             broadcastAll();
+            break;
+        case "assistant.turn_start":
+            if (event.agentId) break;
+            rootProcessing = true;
+            turnActive.add(SESSION_NODE);
+            broadcastAll();
+            break;
+        case "assistant.message":
+            if (!event.agentId && ["final", "final_answer"].includes(d.phase)) {
+                rootProcessing = false;
+                broadcastAll();
+            }
             break;
         case "session.canvas.recorded": {
             const id = touchExtension(d.extensionId, SESSION_NODE);
@@ -262,9 +317,20 @@ function onEvent(event) {
             touchInstruction(found.id, callerOf(event), found.label ? ["instruction", found.label, { source: "repo", description: found.description }] : undefined);
             break;
         }
+        case "assistant.idle":
         case "session.idle":
-            turnActive.clear();
-            for (const id of runningAgents.values()) turnActive.add(id);
+            if (event.agentId) break;
+            rootProcessing = false;
+            broadcastAll();
+            break;
+        case "abort":
+        case "session.shutdown":
+            if (event.agentId) break;
+            rootProcessing = false;
+            runningAgents.clear();
+            runningParents.clear();
+            taskTargets.clear();
+            taskCallers.clear();
             broadcastAll();
             break;
         case "subagent.selected": {
@@ -280,10 +346,20 @@ function onEvent(event) {
             broadcastAll();
             break;
         case "tool.execution_start": {
+            if (!event.agentId) {
+                rootProcessing = true;
+                turnActive.add(SESSION_NODE);
+            }
             if (d.model) model = d.model;
             const caller = callerOf(event);
             for (const p of readPaths(d.toolName, d.arguments || {})) for (const id of instr.readBy(p)) touchInstruction(id, caller);
-            for (const p of editedPaths(d.toolName, d.arguments || {})) for (const id of instr.appliesTo(p)) touchInstruction(id, caller);
+            for (const p of editedPaths(d.toolName, d.arguments || {})) {
+                for (const id of instr.appliesTo(p)) {
+                    if (matchingInstructions.has(id)) continue;
+                    matchingInstructions.add(id);
+                    broadcastAll();
+                }
+            }
             const args = d.arguments || {};
             if (CANVAS_TOOLS.has(d.toolName)) {
                 const id = args.extensionId ? extensionNode(args.extensionId) : resolveCanvasOwner(args.canvasId, args.instanceId);
@@ -304,6 +380,7 @@ function onEvent(event) {
                 const id = agentNodeFor(args.agent_type);
                 if (id) {
                     taskTargets.set(d.toolCallId, id);
+                    taskCallers.set(d.toolCallId, caller);
                     touch(id, caller, ["agent", args.agent_type, { source: "runtime" }]);
                 }
             }
@@ -317,27 +394,35 @@ function onEvent(event) {
         case "subagent.started": {
             const guess = agentNodeFor(d.agentType || d.agentName);
             let id = taskTargets.get(d.toolCallId);
+            let taskKey = d.toolCallId;
             let counted = !!id;
             if (!id && guess) {
                 // The task call may carry a different id than the sub-agent; match by target.
-                const pending = [...taskTargets.entries()].find(([, v]) => v === guess);
+                const candidates = [...taskTargets.entries()].filter(([, v]) => v === guess);
+                const pending = candidates.length === 1 ? candidates[0] : null;
                 if (pending) {
-                    taskTargets.delete(pending[0]);
+                    taskKey = pending[0];
                     counted = true;
                 }
                 id = guess;
             }
             if (!id) break;
+            const parent = taskCallers.get(taskKey);
+            taskTargets.delete(taskKey);
+            taskCallers.delete(taskKey);
             runningAgents.set(d.toolCallId, id);
+            if (parent) runningParents.set(d.toolCallId, parent);
             if (event.agentId) agentIdToNode.set(event.agentId, id);
-            if (!counted) touch(id, callerOf(event), ["agent", d.agentDisplayName || d.agentName, { source: "runtime" }]);
+            if (!counted) touch(id, parent, ["agent", d.agentType || d.agentName || d.agentDisplayName, { source: "runtime" }]);
             else broadcastAll();
             break;
         }
         case "subagent.completed":
         case "subagent.failed":
             runningAgents.delete(d.toolCallId);
+            runningParents.delete(d.toolCallId);
             taskTargets.delete(d.toolCallId);
+            taskCallers.delete(d.toolCallId);
             broadcastAll();
             break;
         default:
@@ -367,17 +452,22 @@ function buildState(repoPath) {
     return {
         ...scan,
         sessionId,
+        fusionRevision: fusion.revision,
         live: isOwn
             ? {
                   tracking: true,
                   model,
                   selectedAgent,
-                  running: [...new Set(runningAgents.values())],
+                  running: [...new Set([...(rootProcessing || runningAgents.size ? [SESSION_NODE] : []), ...runningAgents.values()])],
+                  runningEdges: [...runningAgents].flatMap(([key, id]) => runningParents.has(key) ? [`${runningParents.get(key)}|${id}`] : []),
                   turn: [...turnActive],
+                  turnUsage: [...turnUsage],
+                  inContext: [...inForce],
+                  matchingInstructions: [...matchingInstructions],
                   nodes: usage?.nodes || {},
                   edges: usage?.edges || {},
               }
-            : { tracking: false, running: [], turn: [], nodes: {}, edges: {} },
+            : { tracking: false, running: [], turn: [], turnUsage: [], nodes: {}, edges: {} },
         history: { sessions: history.sessions, nodes: history.nodes, edges: history.edges },
     };
 }
@@ -392,6 +482,7 @@ function send(res, state) {
 
 let broadcastTimer = null;
 function broadcastAll() {
+    if (replaying) return;
     if (broadcastTimer) return;
     broadcastTimer = setTimeout(() => {
         broadcastTimer = null;
@@ -431,6 +522,68 @@ async function startServer(entry) {
             res.end(JSON.stringify(buildState(entry.repoPath)));
             return;
         }
+        if (url.pathname === "/fusion" && req.method === "GET") {
+            if (req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
+                res.writeHead(403);
+                res.end("Fusion history is available only on this canvas's loopback address.");
+                return;
+            }
+            res.writeHead(200, {
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            });
+            res.end(JSON.stringify(fusion.snapshot()));
+            return;
+        }
+        if (url.pathname === "/file-date" && req.method === "GET") {
+            if (req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
+                res.writeHead(403);
+                res.end();
+                return;
+            }
+            try {
+                const id = url.searchParams.get("id");
+                const node = scanFor(entry.repoPath).nodes.find((item) => item.id === id);
+                const stat = node?.path ? statSync(node.path) : null;
+                const file = stat?.isFile();
+                res.writeHead(file ? 200 : 204, {
+                    "Content-Type": "application/json",
+                    "Cache-Control": "no-store",
+                });
+                res.end(file ? JSON.stringify({ modifiedAt: stat.mtime.toISOString() }) : undefined);
+            } catch (error) {
+                res.writeHead(error.code === "ENOENT" ? 404 : 500);
+                res.end("File modification date could not be read.");
+            }
+            return;
+        }
+        if (url.pathname === "/markdown" && req.method === "GET") {
+            const id = url.searchParams.get("id");
+            const node = id && buildState(entry.repoPath).nodes.find((item) => item.id === id);
+            if (!node?.path || !/\.md$/i.test(node.path)) {
+                res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+                res.end("Markdown file not found in the current inventory.");
+                return;
+            }
+            try {
+                if (statSync(node.path).size > 256 * 1024) {
+                    res.writeHead(413, { "Content-Type": "text/plain; charset=utf-8" });
+                    res.end("Markdown file is too large to preview.");
+                    return;
+                }
+                res.writeHead(200, {
+                    "Content-Type": "text/plain; charset=utf-8",
+                    "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff",
+                });
+                res.end(readFileSync(node.path, "utf8"));
+            } catch {
+                res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+                res.end("Markdown file could not be read.");
+            }
+            return;
+        }
         if (url.pathname === "/refresh" && req.method === "POST") {
             broadcastAll();
             res.end("ok");
@@ -462,10 +615,18 @@ function summarize(state) {
         staticEdges: state.edges.map((e) => `${e.from} -> ${e.to} (${e.why})`),
         runningNow: state.live.running.map(label),
         usedThisTurn: state.live.turn.filter((x) => !x.includes("|")).map(label),
-        usedThisSession: Object.fromEntries(Object.entries(state.live.nodes).map(([id, u]) => [id, u.count])),
-        sessionEdges: Object.keys(state.live.edges),
+        usedThisSession: Object.fromEntries(Object.entries(state.live.nodes)
+            .map(([id, u]) => [id, id.startsWith("instruction:") ? u.observed : u.count])
+            .filter(([, count]) => count > 0)),
+        sessionEdges: Object.entries(state.live.edges)
+            .filter(([edge, u]) => !edge.split("|")[1]?.startsWith("instruction:") || u.observed)
+            .map(([edge]) => edge),
+        instructionsInPrompt: (state.live.inContext || []).map(label),
+        unconfirmedInstructionMatches: (state.live.matchingInstructions || []).map(label),
         earlierSessions: state.history.sessions,
-        usedEarlier: Object.fromEntries(Object.entries(state.history.nodes).map(([id, u]) => [id, { count: u.count, last: u.last }])),
+        usedEarlier: Object.fromEntries(Object.entries(state.history.nodes).map(([id, u]) => [
+            id, { count: u.count, last: u.last, ...(id.startsWith("instruction:") ? { mayIncludeLegacyPathMatches: true } : {}) },
+        ])),
     };
 }
 
@@ -475,7 +636,7 @@ const session = await joinSession({
             createCanvas({
                 id: "harness-map",
                 displayName: "Harness Map",
-                description: "Diagram of a repo's Copilot harness (agents, skills, MCP, instructions) highlighting what the session uses.",
+                description: "Map a repo's Copilot harness, follow live usage, and inspect the session's recorded Fusion routes.",
                 inputSchema: {
                     type: "object",
                     properties: {
@@ -545,13 +706,20 @@ for (const e of priorEvents(sessionId, ["session.canvas.recorded", "user.message
         }
     }
 }
-// System prompts sent before this process started (e.g. after a reload).
-for (const prompt of priorSystemPrompts(sessionId)) {
-    if (prompt.agentId) continue;
-    for (const id of instr.inPrompt(prompt.content)) {
-        if (!instr.isAlways(id)) continue;
-        inForce.add(id);
-    }
+// Restore ephemeral turn attribution without counting historical events again.
+replaying = true;
+try {
+    for (const event of priorEvents(sessionId, [
+        "user.message", "assistant.turn_start", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
+        "system.message", "system.notification", "tool.execution_start", "skill.invoked",
+        "subagent.started", "subagent.completed", "subagent.failed", "subagent.selected", "subagent.deselected",
+        ...FUSION_EVENTS,
+    ])) onEvent(event);
+} finally {
+    replaying = false;
 }
+// A reload mid-turn only replays the current route, so resume it as running.
+if (rootProcessing) fusion.resumeLatest();
 // Keep this extension eager: its session.on observer must run before canvas activation.
 session.on(onEvent);
+void refreshFusionSelection();

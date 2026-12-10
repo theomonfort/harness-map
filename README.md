@@ -4,6 +4,10 @@ A user-scoped Copilot canvas that maps a repository's agents, instructions,
 skills, MCP servers, hooks, and extensions. It highlights observed activity in
 the current session and records earlier usage locally.
 
+Select a tile to see usage, related components, and the last-modified date
+for file-backed entries. The Copilot Fusion tab shows this session's routing
+decisions and live progress when the runtime reports it.
+
 ## Install
 
 The extension requires a Copilot runtime with canvas support. The runtime
@@ -43,13 +47,14 @@ read.
 The development checkout, installed extension, and chezmoi-managed files are
 independent copies. Review differences and preserve local edits before syncing
 changes between them; updates do not propagate automatically. Copy only the
-five source files, never the `artifacts` directory.
+six source files, never the `artifacts` directory.
 
 After updating the installed files, add them to chezmoi individually:
 
 ```sh
 chezmoi add --secrets=error \
   "$HOME/.copilot/extensions/harness-map/extension.mjs" \
+  "$HOME/.copilot/extensions/harness-map/fusion.mjs" \
   "$HOME/.copilot/extensions/harness-map/instructions.mjs" \
   "$HOME/.copilot/extensions/harness-map/scan.mjs" \
   "$HOME/.copilot/extensions/harness-map/ui.html" \

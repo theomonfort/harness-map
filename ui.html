@@ -1,417 +1,937 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Harness Map</title>
 <style>
 :root {
+  color-scheme: light dark;
   --status-bar-color: var(--background-color-default, #ffffff);
   --bg: var(--background-color-default, #ffffff);
   --fg: var(--text-color-default, #1f2328);
   --muted: var(--text-color-muted, #59636e);
   --border: var(--border-color-default, #d1d9e0);
-  --run: var(--true-color-green, #1a7f37);
-  --run-muted: var(--true-color-green-muted, rgba(26,127,55,.15));
-  --cur: var(--true-color-blue, #0969da);
-  --cur-muted: var(--true-color-blue-muted, rgba(9,105,218,.12));
-  --old: var(--true-color-purple, #8250df);
-  --old-muted: var(--true-color-purple-muted, rgba(130,80,223,.12));
-  --warn: var(--true-color-orange, #bc4c00);
-  --k-agent: var(--true-color-green, #1a7f37);
-  --k-skill: var(--true-color-purple, #8250df);
-  --k-mcp: var(--true-color-blue, #0969da);
-  --k-ctx: var(--true-color-orange, #bc4c00);
+  --blue: var(--true-color-blue, #0969da);
+  --green: var(--true-color-green, #1a7f37);
+  --purple: var(--true-color-purple, #8250df);
+  --orange: var(--true-color-orange, #bc4c00);
+  --wash: color-mix(in srgb, var(--fg) 3%, var(--bg));
+  --blue-wash: color-mix(in srgb, var(--blue) 8%, var(--bg));
+  --green-wash: color-mix(in srgb, var(--green) 8%, var(--bg));
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--fg);
-  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  font-size: var(--text-body-medium, 14px); line-height: var(--leading-body-medium, 20px); }
-header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); padding: 10px 16px 8px; }
-.title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-h1 { margin: 0; font-size: var(--text-title-small, 16px); font-weight: var(--font-weight-semibold, 600); }
-.sub { color: var(--muted); font-size: 12px; }
-.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.live.on .dot { background: var(--run); box-shadow: 0 0 0 3px var(--run-muted); }
-.bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
-.chip { border: 1px solid var(--border); background: transparent; color: var(--fg); border-radius: 999px; padding: 1px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-.chip[aria-pressed="false"] { color: var(--muted); opacity: .6; }
-.chip:focus-visible, .card:focus-visible { outline: 2px solid var(--color-focus-outline, var(--cur)); outline-offset: 2px; }
-.sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
-.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-left: auto; }
-.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 2px solid var(--border); }
-.legend .l-run::before { border-color: var(--run); background: var(--run-muted); }
-.legend .l-cur::before { border-color: var(--cur); }
-.legend .l-old::before { border-color: var(--old); border-style: dashed; }
-.trace-hint { color: var(--muted); font-size: 12px; }
-main { position: relative; padding: 14px 16px 40px 40px; }
-#edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-.cols { position: relative; display: grid; grid-template-columns: repeat(4, minmax(170px, 1fr)); column-gap: 64px; align-items: start; }
-.col h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: var(--font-weight-semibold, 600); display: flex; justify-content: space-between; }
-.group { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
-.card { position: relative; border: 1.5px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; background: var(--bg); cursor: pointer; transition: border-color .2s, box-shadow .2s, opacity .2s; }
-.card.k-agent { border-left-color: var(--k-agent); }
-.card.k-skill { border-left-color: var(--k-skill); }
-.card.k-mcp { border-left-color: var(--k-mcp); }
-.card.k-instruction, .card.k-hook, .card.k-extension { border-left-color: var(--k-ctx); padding: 4px 10px; }
-.card.k-session { border-width: 2px; border-left-width: 4px; padding: 10px 12px; }
-.card .name { font-weight: var(--font-weight-semibold, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .meta { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); }
-.card .meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.tag { font-family: var(--font-mono, ui-monospace, monospace); font-size: 10px; letter-spacing: .06em; }
-.tag.missing { color: var(--warn); }
-.badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
-.badge { font-size: 10px; border-radius: 999px; padding: 0 6px; line-height: 16px; }
-.b-run { background: var(--run); color: var(--color-white, #fff); }
-.b-cur { background: var(--cur-muted); color: var(--cur); }
-.b-old { background: var(--old-muted); color: var(--old); }
-.card.idle { opacity: .72; }
-.card.missing { border-style: dashed; opacity: .8; }
-.card.s-old { border-color: var(--old); border-style: dashed; opacity: 1; }
-.card.s-cur { border-color: var(--cur); border-style: solid; opacity: 1; }
-.card.s-turn { border-color: var(--run); box-shadow: 0 0 0 3px var(--run-muted); opacity: 1; }
-.card.s-run { border-color: var(--run); animation: pulse 1.4s ease-in-out infinite; opacity: 1; }
-.card.k-agent.s-old, .card.k-agent.s-cur, .card.k-agent.s-turn, .card.k-agent.s-run { border-left-color: var(--k-agent); }
-@keyframes pulse { 0%,100% { box-shadow: 0 0 0 2px var(--run-muted); } 50% { box-shadow: 0 0 0 7px var(--run-muted); } }
-@media (prefers-reduced-motion: reduce) { .card.s-run { animation: none; box-shadow: 0 0 0 4px var(--run-muted); } .e-run { animation: none !important; } }
-path.e { fill: none; stroke-width: 1.5; }
-path.e-static { stroke: var(--border); stroke-dasharray: 3 4; }
-path.e-old { stroke: var(--old); stroke-dasharray: 6 4; opacity: .7; }
-path.e-cur { stroke: var(--cur); stroke-width: 2; }
-path.e-run { stroke: var(--run); stroke-width: 2.5; stroke-dasharray: 8 5; animation: flow 0.8s linear infinite; }
-#edges.tracing path.e:not(.trace-edge) { opacity: .12; }
-#edges.tracing path.e.trace-edge { opacity: 1; }
-@keyframes flow { to { stroke-dashoffset: -13; } }
-#detail { position: fixed; right: 12px; bottom: 12px; max-width: 380px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); display: none; z-index: 10; }
-#detail.show { display: block; }
-#detail code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; word-break: break-all; color: var(--muted); }
-#detail .close { float: right; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
-.empty { color: var(--muted); font-size: 12px; font-style: italic; }
-#err { color: var(--warn); padding: 16px; display: none; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif); }
+button, input { font: inherit; }
+button { cursor: pointer; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--color-focus-outline, var(--blue)); outline-offset: 3px; }
+[hidden] { display: none !important; }
+header { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.heading, .toolbar, .legend, .panel-heading, .tile-top, .tile-bottom, .inspector-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.heading { justify-content: space-between; }
+h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live { display: flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 11px; color: var(--muted); }
+.live::before { content: ""; width: 6px; height: 6px; background: var(--muted); border-radius: 50%; }
+.live.on::before { background: var(--green); box-shadow: 0 0 0 3px var(--green-wash); }
+.toolbar { margin-top: 6px; flex-wrap: wrap; }
+.tabs { display: flex; flex-wrap: wrap; max-width: 100%; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--wash); flex-shrink: 0; }
+.tab { border: 0; border-radius: 4px; background: transparent; padding: 4px 12px; font-size: 12px; color: var(--muted); }
+.tab[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px #00000014; font-weight: 600; }
+.search { margin-left: auto; width: clamp(150px, 24%, 240px); min-width: 0; }
+.search input { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; }
+.legend { display: none; }
+.legend span { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.legend i { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+.legend .running { background: var(--green); }
+.legend .context { background: transparent; border: 1px solid var(--muted); }
+.legend .earlier { background: var(--purple); }
+#sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.source-filter { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); padding: 3px 8px; font-size: 11px; }
+.source-filter[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+main { padding: 8px 12px 12px; }
+.summary { margin: 0 0 6px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 11px; color: var(--muted); }
+.summary strong { color: var(--fg); font-weight: 600; }
+#branch { overflow-wrap: anywhere; }
+.panel { min-width: 0; padding: 7px; background: var(--wash); border: 1px solid var(--border); border-radius: 8px; }
+.panel-heading { justify-content: space-between; margin-bottom: 5px; }
+.panel-heading h2 { margin: 0; font-size: 10px; letter-spacing: .075em; text-transform: uppercase; font-weight: 650; color: var(--muted); }
+.panel-heading .total { font: 10px var(--font-mono, ui-monospace, monospace); color: var(--muted); }
+.actors { margin-bottom: 6px; }
+.actor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 5px; }
+.resources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1px; gap: 0 8px; align-items: start; }
+@media (min-width: 900px) { .resources .panel[data-group="extension"] { grid-column: 1; } }
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(125px, 100%), 1fr)); gap: 5px; }
+.tile-grid .tile { grid-column: 1 / -1; }
+.tile { --accent: var(--blue); display: block; position: relative; width: 100%; min-width: 0; text-align: left; padding: 4px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); transition: border-color .12s, background-color .12s; }
+.tile:hover { border-color: var(--muted); }
+.tile-top { justify-content: space-between; gap: 5px; }
+.tile-name { min-width: 0; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actor .tile-name::before, .caller-chip::before { content: ""; }
+.actor .tile-name::before, .caller-chip::before, .caller-dot { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--actor-color); }
+.actor .tile-name::before { margin-right: 5px; }
+.source { color: var(--muted); font: 9px var(--font-mono, ui-monospace, monospace); flex-shrink: 0; }
+.tile-bottom { justify-content: space-between; margin-top: 2px; font-size: 10px; color: var(--muted); line-height: 14px; }
+.evidence { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.signal { display: inline-block; vertical-align: 1px; margin-right: 4px; width: 5px; height: 5px; border: 1px solid var(--muted); border-radius: 50%; }
+.s-run .signal { background: var(--green); border-color: var(--green); }
+.s-old .signal { background: var(--purple); border-color: var(--purple); }
+.tile.s-run { border: 2px solid var(--green); border-left-width: 5px; padding-left: 5px; background: color-mix(in srgb, var(--green) 14%, var(--bg)); }
+.tile.s-turn { border: 2px solid var(--pulse); border-left-width: 5px; padding-left: 5px; background: color-mix(in srgb, var(--pulse) 14%, var(--bg)); }
+.s-run .evidence, .s-turn .evidence { display: inline-flex; align-items: center; gap: 3px; border-radius: 999px; padding: 2px 7px; color: var(--bg); font-weight: 700; line-height: 14px; }
+.s-run .evidence { background: var(--green); }
+.s-turn .evidence { background: var(--blue); }
+.s-turn .evidence.attributed { flex-wrap: wrap; overflow: visible; padding: 0; background: none; color: var(--fg); white-space: normal; }
+.s-run .signal { background: currentColor; border-color: currentColor; }
+.tile.s-turn, .tile.s-run { overflow: hidden; --pulse: var(--blue); --period: 2.6s; }
+.tile.s-run { --pulse: var(--green); --period: 1.4s; }
+.tile.s-turn::after, .tile.s-run::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--pulse) 22%, transparent) 50%, transparent 70%); background-size: 250% 100%; animation: sweep var(--period) linear infinite; animation-delay: var(--sync, 0ms); }
+.tile.s-turn { animation: breathe var(--period) ease-in-out infinite; animation-delay: var(--sync, 0ms); }
+.tile.s-run { animation: breathe var(--period) ease-in-out infinite; animation-delay: var(--sync, 0ms); }
+.s-run .evidence .signal { position: relative; overflow: visible; }
+.s-run .evidence .signal::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid currentColor; animation: ripple calc(var(--period) / 1.5) ease-out infinite; animation-delay: var(--sync, 0ms); }
+.s-turn .evidence.attributed .caller-chip::before { animation: caller-pulse calc(var(--period) / 1.5) ease-out infinite; animation-delay: var(--sync, 0ms); }
+@keyframes sweep { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+@keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse) 0%, transparent); } 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--pulse) 28%, transparent); } }
+@keyframes ripple { from { transform: scale(1); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
+@keyframes caller-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--actor-color) 70%, transparent); } to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--actor-color) 0%, transparent); } }
+.counter { color: var(--blue); font: 10px var(--font-mono, ui-monospace, monospace); flex-shrink: 0; }
+.context-note { margin: 0; color: var(--muted); font-size: 9px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.caller { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); margin-top: 3px; padding-top: 3px; font-size: 9px; color: var(--muted); }
+.caller-dot.uncertain { background: transparent; border: 1px dashed var(--actor-color); }
+.tile-top + .caller { border-top: 0; padding-top: 0; }
+.caller-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--actor-color) 45%, var(--border)); border-radius: 4px; background: color-mix(in srgb, var(--actor-color) 10%, var(--bg)); color: var(--fg); font-size: 9px; line-height: 14px; overflow-wrap: anywhere; text-align: left; }
+.caller-chip.current { font-weight: 650; background: color-mix(in srgb, var(--actor-color) 18%, var(--bg)); }
+.evidence.attributed .caller-chip { background: color-mix(in srgb, var(--actor-color) 38%, var(--bg)); }
+.caller-chip.earlier { background: var(--bg); border-color: var(--border); }
+.actor-grid .tile { min-height: 42px; }
+.tile[aria-pressed="true"] { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tile.related:not(.s-run):not(.s-turn) { border-color: var(--blue); }
+.tile.related-uncertain:not(.s-run):not(.s-turn) { border-color: var(--muted); border-style: dashed; }
+.tile.unrelated:not(.s-run):not(.s-turn) .tile-name { color: var(--muted); font-weight: 500; }
+.tile.unrelated:not(.s-run):not(.s-turn) { background: var(--wash); }
+.connection-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; margin: 0 0 5px; color: var(--muted); font-size: 11px; }
+.connection-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-bar button { background: transparent; border: 0; color: var(--blue); padding: 4px 0 4px 8px; font-size: 11px; flex-shrink: 0; }
+.empty { margin: 0; padding: 10px 0; font-size: 11px; color: var(--muted); }
+.footnote { margin: 6px 0 0; color: var(--muted); font-size: 10px; }
+#detail { position: fixed; right: 16px; bottom: 16px; width: min(390px, calc(100% - 32px)); max-height: min(560px, 65vh); overflow: auto; overscroll-behavior: contain; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px; box-shadow: 0 8px 36px #00000026; z-index: 5; }
+.inspector-heading { justify-content: space-between; align-items: flex-start; }
+#detail-title { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.close { border: 1px solid var(--border); background: var(--bg); border-radius: 4px; width: 26px; height: 26px; line-height: 20px; flex-shrink: 0; }
+.detail-meta { color: var(--muted); font-size: 10px; margin: 3px 0 12px; }
+.file-date { margin: 7px 0 10px; padding: 7px 9px; border-left: 3px solid var(--blue); border-radius: 0 5px 5px 0; background: var(--blue-wash); color: var(--fg); font-size: 12px; font-weight: 650; }
+#detail p { font-size: 11px; }
+#detail code { display: block; overflow-wrap: anywhere; font: 10px/1.5 var(--font-mono, ui-monospace, monospace); color: var(--muted); }
+.markdown-preview { margin: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.markdown-preview summary { padding: 8px 0; color: var(--blue); cursor: pointer; font-size: 11px; font-weight: 600; }
+.markdown-content { max-height: 45vh; overflow: auto; margin: 0 0 10px; padding: 9px; border-radius: 5px; background: var(--wash); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--font-mono, ui-monospace, monospace); }
+.relations h3 { margin: 14px 0 5px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+.relation { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; width: 100%; border: 0; border-top: 1px solid var(--border); background: transparent; font-size: 11px; text-align: left; }
+.relation span { min-width: 0; overflow-wrap: anywhere; }
+.relation small { color: var(--muted); font-size: 10px; flex-shrink: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#err { color: var(--orange); font-size: 12px; padding: 10px 18px; }
+.fusion-console { display: grid; gap: 12px; min-width: 0; }
+.fusion-head { padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--purple); border-radius: 7px; background: var(--wash); }
+.fusion-head h2, .fusion-history h2 { font-size: 14px; margin: 0; }
+.fusion-head p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+.fusion-stats { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.fusion-stat { flex: 1 1 120px; min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); overflow-wrap: anywhere; }
+.fusion-stat.pattern { flex: 0 0 auto; min-width: min(56px, 100%); max-width: 100%; }
+button.fusion-stat { text-align: left; }
+button.fusion-stat:hover { border-color: var(--purple); }
+button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); background: color-mix(in srgb, var(--purple) 12%, var(--bg)); }
+.fusion-stat small, .fusion-label { display: block; color: var(--muted); font-size: 10px; }
+.fusion-stat strong { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.fusion-history { display: grid; gap: 5px; }
+.fusion-history-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+/* The left rail follows the route order, not the order in which phases finish. */
+#fusion-routes { margin-left: 4px; padding-left: 11px; border-left: 1px solid var(--border); display: grid; gap: 5px; }
+.fusion-route { min-width: 0; position: relative; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.fusion-route::before { content: ""; position: absolute; top: 15px; left: -16px; width: 7px; height: 7px; border: 1px solid var(--purple); border-radius: 50%; background: var(--bg); }
+.fusion-route[data-active="true"]::before { background: var(--purple); }
+.fusion-route summary { padding: 7px 9px; cursor: pointer; }
+.fusion-route summary:hover { background: var(--wash); }
+.fusion-route summary:focus-visible { outline: 2px solid var(--color-focus-outline, var(--blue)); outline-offset: 2px; }
+.fusion-route[open] summary { border-bottom: 1px solid var(--border); }
+.fusion-route-title, .fusion-route-models { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; overflow-wrap: anywhere; }
+.fusion-route-models { display: flex; margin: 3px 0 0 14px; }
+.fusion-route time, .fusion-route-models span { color: var(--muted); font-size: 10px; }
+.fusion-outcome { color: var(--muted); font-size: 10px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; }
+.fusion-outcome[data-state="completed"] { color: var(--green); background: var(--green-wash); }
+.fusion-outcome[data-state="issue"] { color: var(--orange); }
+.fusion-outcome[data-state="running"] { color: var(--blue); border-color: var(--blue); background: var(--blue-wash); }
+.fusion-live { font-variant-numeric: tabular-nums; }
+.fusion-route code { font: 11px/1.45 var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.fusion-body { padding: 6px 9px 9px; }
+.fusion-body p { color: var(--muted); font-size: 11px; margin: 3px 0; overflow-wrap: anywhere; }
+.fusion-body h3 { font-size: 11px; margin: 9px 0 3px; }
+.fusion-body ul { list-style: none; margin: 0; padding: 0; }
+.fusion-body li { display: grid; grid-template-columns: minmax(64px, 88px) minmax(0, 1fr); gap: 4px 8px; align-items: baseline; padding: 2px 0; overflow-wrap: anywhere; }
+.fusion-body li small { color: var(--muted); }
+.fusion-flow-wrap { container-type: inline-size; margin: 8px 0 12px; }
+.fusion-body ol.fusion-flow { display: grid; grid-template-columns: repeat(var(--flow-columns), minmax(0, 1fr)); align-items: stretch; gap: 18px; list-style: none; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--wash); }
+.fusion-body .fusion-flow > li { position: relative; display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 0; gap: 5px; }
+.fusion-flow > li + li::before { content: ""; position: absolute; width: 14px; height: 1px; background: var(--muted); left: -17px; top: 28px; }
+.fusion-flow > li + li::after { content: ""; position: absolute; width: 5px; height: 5px; border-top: 1px solid var(--muted); border-right: 1px solid var(--muted); transform: rotate(45deg); left: -9px; top: 26px; }
+.fusion-flow[data-order="unknown"] > li + li::before { background: none; border-top: 1px dashed var(--muted); }
+.fusion-pass { --pass-accent: var(--blue); flex: 1; min-width: 0; border: 1px solid var(--border); border-top: 2px solid var(--pass-accent); border-radius: 5px; padding: 7px 8px; background: var(--bg); }
+.fusion-pass[data-kind="judge"], .fusion-pass[data-kind="critic"] { --pass-accent: var(--orange); }
+.fusion-pass[data-kind="repair"], .fusion-pass[data-kind="revision"] { --pass-accent: var(--purple); }
+.fusion-pass[data-state="failed"], .fusion-pass[data-state="cancelled"] { --pass-accent: var(--orange); }
+.fusion-pass[data-state="unrecorded"], .fusion-pass[data-kind="route"] { --pass-accent: var(--muted); border-style: dashed; }
+.fusion-pass[data-final="true"], .fusion-pass[data-state="completed"] { --pass-accent: var(--green); border-color: var(--green); background: var(--green-wash); }
+.fusion-pass[data-state="running"] { --pass-accent: var(--blue); --pulse: var(--blue); --actor-color: var(--blue); border-color: var(--blue); background: var(--blue-wash); animation: breathe 1.6s ease-in-out infinite; }
+.fusion-pass[data-state="running"] .fusion-pass-heading i { animation: caller-pulse 1.1s ease-out infinite; }
+.fusion-pass[data-state="pending"] { --pass-accent: var(--blue); border-style: dashed; }
+.fusion-pass-heading { display: flex; align-items: center; gap: 5px; color: var(--pass-accent); font-size: 9px; text-transform: uppercase; letter-spacing: .04em; font-weight: 650; }
+.fusion-pass-heading i { flex-shrink: 0; width: 5px; height: 5px; background: currentColor; border-radius: 50%; }
+.fusion-pass[data-kind="judge"] .fusion-pass-heading i { border-radius: 0; transform: rotate(45deg); }
+.fusion-pass code { display: block; margin-top: 6px; font-weight: 600; }
+.fusion-pass-status { display: block; margin-top: 6px; font-size: 10px; color: var(--muted); }
+.fusion-pass small { display: block; margin-top: 3px; font-size: 9px; overflow-wrap: anywhere; }
+.fusion-final-tag { display: inline-block; margin-top: 5px; padding: 1px 5px; border: 1px solid var(--green); border-radius: 3px; font-size: 9px; color: var(--green); font-weight: 600; }
+.fusion-body .fusion-flow-note { margin: 5px 0 0; font-size: 9px; }
+@container (max-width: 640px) {
+  .fusion-body ol.fusion-flow { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .fusion-flow > li + li::before { width: 1px; height: 13px; left: 18px; top: -17px; }
+  .fusion-flow > li + li::after { left: 16px; top: -10px; transform: rotate(135deg); }
+  .fusion-flow[data-order="unknown"] > li + li::before { border-top: 0; border-left: 1px dashed var(--muted); }
+}
+.fusion-button { justify-self: start; padding: 4px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--wash); font-size: 11px; }
+@media (min-width: 1050px) {
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; }
+  .heading { justify-content: flex-start; gap: 12px; }
+  .toolbar { margin-top: 0; }
+  .search { width: 170px; }
+  #sources { grid-column: 1 / -1; }
+}
+@media (max-width: 899px) {
+  .resources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .legend { display: none; }
+}
+@media (max-width: 519px) {
+  .resources { grid-template-columns: minmax(0, 1fr); }
+  .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .actor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search { flex: 1; width: auto; }
+  .tab { padding-inline: 8px; }
+  .live { font-size: 10px; }
+  h1 { font-size: 13px; }
+  #branch { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="title">
-    <h1 id="repo">Harness</h1>
-    <span class="sub" id="branch"></span>
-    <span class="live" id="live"><span class="dot"></span><span id="liveText">connecting…</span></span>
+  <div class="heading">
+    <h1 id="repo">Harness Map</h1>
+    <span class="live" id="live">Connecting...</span>
   </div>
-  <div class="bar" id="bar">
-    <button class="chip" data-src="repo">Repo</button>
-    <button class="chip" data-src="user">Local</button>
-    <button class="chip" data-src="plugin">Plugins</button>
-    <button class="chip" data-src="builtin">Built-in</button>
-    <span class="sep"></span>
-    <button class="chip" data-opt="usedOnly">Used only</button>
-    <button class="chip" data-opt="context">Context column</button>
-    <div class="legend">
-      <span class="l-run">Running / this turn</span>
-      <span class="l-cur">This session</span>
-      <span class="l-old">Earlier sessions</span>
+  <div class="toolbar">
+    <div class="tabs" aria-label="View">
+      <button class="tab" data-mode="activity" aria-pressed="true">Activity</button>
+      <button class="tab" data-mode="inventory" aria-pressed="false">Inventory</button>
+      <button class="tab" data-mode="turn" aria-pressed="false">This Turn</button>
+      <button class="tab" data-mode="fusion" aria-pressed="false" aria-controls="fusion">Copilot Fusion</button>
     </div>
-    <span class="trace-hint">Hover or focus a card to trace</span>
+    <div class="legend" aria-label="Activity legend">
+      <span><i class="running"></i>Running</span>
+      <span>Used</span>
+      <span><i class="context"></i>Context only</span>
+      <span><i class="earlier"></i>Earlier</span>
+    </div>
+    <label class="search"><span class="sr-only">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
   </div>
+  <div id="sources" role="group" aria-label="Inventory sources" hidden></div>
 </header>
-<div id="err"></div>
+<p id="err" role="alert" hidden></p>
 <main id="main">
-  <svg id="edges"></svg>
-  <div class="cols" id="cols"></div>
+  <div class="summary"><span id="overview"></span><span id="branch"></span></div>
+  <div id="board"></div>
+  <section class="fusion-console" id="fusion" aria-labelledby="fusion-title" hidden>
+    <div class="fusion-head">
+      <h2 id="fusion-title">Copilot Fusion</h2>
+      <p>Routing decisions recorded in this session. Planned models may differ from the model that produced the final answer.</p>
+      <div class="fusion-stats" id="fusion-stats"></div>
+    </div>
+    <p class="empty" id="fusion-status" role="status">Loading routing history...</p>
+    <button class="fusion-button" id="fusion-retry" hidden>Retry</button>
+    <section class="fusion-history" id="fusion-history" aria-labelledby="fusion-history-title" hidden>
+      <div class="fusion-history-head"><h2 id="fusion-history-title">Route history</h2><span class="fusion-label" id="fusion-count"></span></div>
+      <div id="fusion-routes"></div>
+      <button class="fusion-button" id="fusion-more" hidden>Show older routes</button>
+    </section>
+  </section>
 </main>
-<div id="detail" role="dialog" aria-live="polite"></div>
+<aside id="detail" role="region" aria-labelledby="detail-title" hidden></aside>
+<div id="announcement" class="sr-only" role="status"></div>
 <script>
 const SOURCE_ORDER = ["repo", "user", "plugin", "builtin", "runtime", "missing"];
-const SOURCE_TAG = { repo: "REPO", user: "LOCAL", plugin: "PLUGIN", builtin: "BUILT-IN", runtime: "RUNTIME", missing: "NOT CONFIGURED" };
-const KIND_LABEL = { session: "Main agent", agent: "Agent", skill: "Skill", mcp: "MCP server", instruction: "Instructions", hook: "Hooks", extension: "Extension" };
-const COLUMNS = [
-  { key: "orchestration", title: "Session & agents", kinds: ["session", "agent"] },
-  { key: "context", title: "Instructions & context", kinds: ["instruction", "hook", "extension"] },
+const SOURCE_TAG = { repo: "Repo", user: "Local", plugin: "Plugin", builtin: "Built-in", runtime: "Runtime", missing: "Missing" };
+const KIND_LABEL = { session: "Session", agent: "Agent", skill: "Skill", mcp: "MCP server", instruction: "Instructions", hook: "Hook", extension: "Extension" };
+const GROUPS = [
+  { key: "context", title: "Instructions & context", kinds: ["instruction", "hook"] },
   { key: "skill", title: "Skills", kinds: ["skill"] },
   { key: "mcp", title: "MCP servers", kinds: ["mcp"] },
+  { key: "extension", title: "Extensions", kinds: ["extension"] },
 ];
-const prefs = Object.assign({ repo: true, user: true, plugin: false, builtin: true, usedOnly: false, context: true },
-  JSON.parse(localStorage.getItem("harness-map-prefs") || "{}"));
-let state = null;
-
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function ago(iso) {
-  if (!iso) return "";
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return "just now";
-  if (s < 3600) return Math.round(s / 60) + "m ago";
-  if (s < 86400) return Math.round(s / 3600) + "h ago";
-  return Math.round(s / 86400) + "d ago";
+const EDGE_LABEL = { static: "Configured", old: "Earlier", legacy: "Unconfirmed legacy", cur: "Used", turn: "Used in current turn", run: "Running" };
+const sources = Object.fromEntries(SOURCE_ORDER.map((source) => [source, true]));
+try {
+  Object.assign(sources, JSON.parse(localStorage.getItem("harness-map-sources") || "{}"));
+} catch (error) {
+  document.getElementById("err").textContent = "Saved filters could not be loaded. Default filters are shown.";
+  document.getElementById("err").hidden = false;
+  console.warn("Harness Map filters:", error);
 }
-
+let state = null, mode = "activity", selectedId = null, transientId = null, query = "", renderFrame = null;
+const markdownCache = new Map(), markdownLoading = new Set();
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tileFor = (id) => document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`);
+const nodeFor = (id) => state.nodes.find((node) => node.id === id);
+const inContext = (n) => !!state.live.inContext?.includes(n.id);
+const isMatch = (n) => !!state.live.matchingInstructions?.includes(n.id);
+function observedCount(n) {
+  const entry = state.live.nodes[n.id];
+  return (n.kind === "instruction" ? entry?.observed : entry?.count) || 0;
+}
+const hasActivity = (n) => observedCount(n) || state.live.running.includes(n.id) || state.live.turn.includes(n.id);
+const usedThisTurn = (id) => state.live.turnUsage.includes(id);
+function actorColor(id) {
+  const known = { "session:session": 48, "agent:explore": 278, "agent:rubber-duck": 335, "agent:general-purpose": 170, "agent:code-review": 300, "agent:research": 85, "agent:security-review": 0 };
+  let hash = 0;
+  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  return `hsl(${known[id] ?? hash % 360} 65% 48%)`;
+}
+function callerChip(id, current = false, prefix = "") {
+  return `<span class="caller-chip ${current ? "current" : "earlier"}" style="--actor-color:${actorColor(id)}">${esc(prefix + (nodeFor(id)?.label || id))}</span>`;
+}
 function nodeState(n) {
-  const live = state.live, hist = state.history;
-  if (live.running.includes(n.id) || (n.id === "session:session" && live.tracking)) return "run";
-  if (live.turn.includes(n.id)) return "turn";
-  if (live.nodes[n.id]) return "cur";
-  if (hist.nodes[n.id]) return "old";
+  if (state.live.running.includes(n.id)) return "run";
+  if (state.live.turn.includes(n.id)) return state.live.running.includes("session:session") ? "turn" : "cur";
+  if (observedCount(n)) return "cur";
+  if (mode === "inventory" && state.history.nodes[n.id]) return "old";
   return "idle";
 }
-const isUsed = (n) => nodeState(n) !== "idle";
-
 function visible(n) {
-  if (n.kind === "session") return true;
-  if (!prefs.context && ["instruction", "hook", "extension"].includes(n.kind)) return false;
-  if (isUsed(n)) return true;
-  if (prefs.usedOnly) return false;
-  if (n.source === "missing") return true;
-  const src = n.source === "runtime" ? "builtin" : n.source;
-  return prefs[src] !== false;
+  if (n.kind === "session" && mode !== "turn") return true;
+  const included = mode === "turn" ? usedThisTurn(n.id)
+    : mode === "activity" ? hasActivity(n) || inContext(n) || isMatch(n) : sources[n.source] !== false;
+  return included && (!query || `${n.label} ${n.source} ${n.plugin || ""} ${n.path || ""} ${KIND_LABEL[n.kind]}`.toLowerCase().includes(query));
 }
-
-function syncChips() {
-  document.querySelectorAll(".chip").forEach((b) => {
-    const k = b.dataset.src || b.dataset.opt;
-    b.setAttribute("aria-pressed", String(!!prefs[k]));
+function edgeList() {
+  const edges = new Map(), rank = { static: 0, old: 1, legacy: 2, cur: 3, turn: 4, run: 5 };
+  const put = (from, to, cls) => {
+    const key = `${from}|${to}`;
+    if (!edges.has(key) || rank[cls] > rank[edges.get(key).cls]) edges.set(key, { from, to, cls });
+  };
+  for (const edge of state.edges) put(edge.from, edge.to, "static");
+  for (const key of Object.keys(state.history.edges)) put(...key.split("|"), "old");
+  for (const [key, edge] of Object.entries(state.live.edges)) {
+    const [from, to] = key.split("|");
+    put(from, to, to.startsWith("instruction:") && !edge.observed ? "legacy" : "cur");
+  }
+  for (const key of state.live.turn) if (key.includes("|")) put(...key.split("|"), "turn");
+  for (const key of state.live.runningEdges || []) put(...key.split("|"), "run");
+  return [...edges.values()];
+}
+function viewEdges({ includeSessionHistory = false } = {}) {
+  const edges = edgeList();
+  if (mode !== "turn") return edges.filter((edge) => mode === "inventory" || ["cur", "turn", "run"].includes(edge.cls));
+  return edges.flatMap((edge) => {
+    const key = `${edge.from}|${edge.to}`;
+    if (usedThisTurn(key)) return [edge];
+    const recorded = includeSessionHistory && state.live.edges[key];
+    return recorded && (!edge.to.startsWith("instruction:") || recorded.observed) ? [{ ...edge, cls: "cur" }] : [];
   });
 }
-
-function cardHtml(n) {
-  const st = nodeState(n);
-  const live = state.live.nodes[n.id], hist = state.history.nodes[n.id];
-  const badges = [];
-  if (state.live.running.includes(n.id)) badges.push('<span class="badge b-run">running</span>');
-  else if (st === "turn") badges.push('<span class="badge b-run">in use</span>');
-  if (live) badges.push(`<span class="badge b-cur">×${live.count} this session</span>`);
-  if (hist) badges.push(`<span class="badge b-old">×${hist.count} earlier · ${esc(ago(hist.last))}</span>`);
-  let sub = KIND_LABEL[n.kind];
-  if (n.kind === "session") sub = state.live.tracking ? (state.live.model ? `Main agent · ${esc(state.live.model)}` : "Main agent") : "Not this session's repo";
-  else if (n.kind === "agent" && n.source !== "builtin" && n.source !== "runtime") sub = "Custom agent";
-  else if (n.kind === "agent") sub = "Built-in agent";
-  else if (n.kind === "instruction") sub = n.meta?.always ? "Always loaded" : n.meta?.applyTo ? "applyTo " + esc(n.meta.applyTo) : "Instructions";
-  const tag = n.source === "plugin" && n.plugin ? `PLUGIN · ${esc(n.plugin)}` : SOURCE_TAG[n.source] || esc(n.source);
-  const classes = ["card", "k-" + n.kind, "s-" + st, st === "idle" ? "idle" : "", n.source === "missing" ? "missing" : ""].join(" ");
-  return `<div class="${classes}" role="button" tabindex="0" data-id="${esc(n.id)}" title="${esc(n.description)}">
-    <div class="name">${esc(n.label)}</div>
-    <div class="meta"><span>${sub}</span><span class="tag ${n.source === "missing" ? "missing" : ""}">${tag}</span></div>
-    ${badges.length ? `<div class="badges">${badges.join("")}</div>` : ""}
-  </div>`;
+function evidence(n, status) {
+  if (status === "run") return "Running";
+  if (status === "turn" || status === "cur") return "Used";
+  if (inContext(n)) return "In prompt";
+  if (isMatch(n)) return "Path match only";
+  if (status === "old") return "Earlier sessions";
+  if (n.kind === "session") return state.live.tracking ? "Main agent" : "Static view";
+  return "Not used";
 }
+function tileHtml(n, edges) {
+  const incoming = edges.filter((edge) => edge.to === n.id).sort((a, b) => Number(b.from === "session:session") - Number(a.from === "session:session") || a.from.localeCompare(b.from));
+  const status = nodeState(n), count = observedCount(n), source = SOURCE_TAG[n.source] || n.source;
+  const actor = n.kind === "agent" || n.kind === "session";
+  const summarizeUsage = !actor && count > 0;
+  const callers = status === "turn" ? incoming.filter((edge) => edge.cls === "turn" || edge.cls === "run").map((edge) => edge.from) : [];
+  const attributed = callers.length > 0;
+  const usage = evidence(n, status);
+  const style = actor ? `--actor-color:${actorColor(n.id)}` : "";
+  const groups = [
+    { classes: ["run", "turn"], description: "This turn" },
+    { classes: ["cur"], description: "Earlier this session" },
+    ...(!summarizeUsage ? [
+      { classes: ["old"], description: "Earlier sessions" },
+      { classes: ["legacy"], description: "Unconfirmed legacy attribution", uncertain: true },
+      { classes: ["static"], description: "Configured only", uncertain: true },
+    ] : []),
+  ];
+  const summaries = [];
+  const dots = groups.map((group) => {
+    const ids = incoming.filter((edge) => group.classes.includes(edge.cls)).map((edge) => edge.from);
+    const names = ids.map((id) => nodeFor(id)?.label || id);
+    if (ids.length) summaries.push(`${group.description}: ${names.join(", ")}`);
+    return ids.map((id, index) => `<span class="caller-dot${group.uncertain ? " uncertain" : ""}" style="--actor-color:${actorColor(id)}" title="${esc(`${names[index]}: ${group.description}`)}" aria-hidden="true"></span>`).join("");
+  }).join("");
+  const usageSummary = summarizeUsage ? `<span>used ${count}x${dots ? " by" : ""}</span>` : "";
+  const relation = dots ? `${dots}<span class="sr-only">${esc(summaries.join(". "))}</span>`
+    : mode !== "turn" && !summarizeUsage && n.kind === "instruction" && inContext(n) ? "In prompt: Session" : "";
+  const callerRow = !actor && (usageSummary || relation) ? `<span class="caller">${usageSummary}${relation}</span>` : "";
+  const note = mode !== "turn" && isMatch(n) ? "Path match is unconfirmed" : "";
+  const attribution = attributed ? `Used by ${callers.map((id) => nodeFor(id)?.label || id).join(", ")}` : usage;
+  const title = [n.label, `${KIND_LABEL[n.kind]} / ${source}${n.plugin ? " / " + n.plugin : ""}`, attribution, ...summaries, n.path].filter(Boolean).join("\n");
+  return `<button class="tile kind-${n.kind} s-${status}${actor ? " actor" : ""}" style="${style}" data-id="${esc(n.id)}" aria-pressed="${selectedId === n.id}" title="${esc(title)}">
+    <span class="tile-top"><span class="tile-name">${esc(n.label)}</span><span class="source">${esc(source)}</span></span>
+    ${summarizeUsage && !attributed && (status === "turn" || status === "cur") ? "" : `<span class="tile-bottom"><span class="evidence${attributed ? " attributed" : ""}">${attributed ? callers.map((id) => callerChip(id, true, "Used by ")).join(" ") : `${status === "turn" || status === "cur" ? "" : '<i class="signal" aria-hidden="true"></i>'}${esc(usage)}`}</span>${actor && count ? `<span class="counter" aria-label="Recorded uses: ${count}">${count}x</span>` : ""}</span>`}
+    ${!summarizeUsage ? callerRow : ""}
+    ${note ? `<span class="context-note" style="display:block">${esc(note)}</span>` : ""}
+    ${summarizeUsage ? callerRow : ""}
+  </button>`;
+}
+function groupHtml(group, edges) {
+  const all = state.nodes.filter((n) => group.kinds.includes(n.kind));
+  const nodes = all.filter(visible).sort((a, b) => group.kinds.indexOf(a.kind) - group.kinds.indexOf(b.kind) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  if (mode === "turn" && !nodes.length) return "";
+  return `<section class="panel" data-group="${group.key}" aria-labelledby="heading-${group.key}">
+    <div class="panel-heading"><h2 id="heading-${group.key}">${group.title}</h2><span class="total">${nodes.length}${mode === "turn" ? "" : ` / ${all.length}`}</span></div>
+    <div class="${group.key === "actors" ? "actor-grid" : "tile-grid"}">${nodes.map((n) => tileHtml(n, edges)).join("")}</div>
+    ${!nodes.length ? `<p class="empty">${query ? "No matches" : mode === "activity" ? "No activity recorded yet" : "No components"}</p>` : ""}
+  </section>`;
+}
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+function popTile(tile) {
+  if (reducedMotion.matches || !tile.animate) return;
+  tile.getAnimations().filter((a) => a.id === "pop").forEach((a) => a.cancel());
+  const color = getComputedStyle(tile).getPropertyValue("--pulse").trim();
+  const glow = (pct, spread) => `0 0 0 ${spread}px color-mix(in srgb, ${color} ${pct}%, transparent)`;
+  const pop = tile.animate([
+    { transform: "scale(.97)", boxShadow: glow(70, 0) },
+    { transform: "scale(1.015)", boxShadow: glow(35, 6), offset: .4 },
+    { transform: "scale(1)", boxShadow: glow(0, 10) },
+  ], { duration: 700, easing: "ease-out" });
+  pop.id = "pop";
+}
+function patchTiles(container, html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const existing = new Map([...container.querySelectorAll(".tile")].map((tile) => [tile.dataset.id, tile]));
+  const isActive = (el) => el.classList.contains("s-turn") || el.classList.contains("s-run");
+  const popped = [];
+  for (const fresh of template.content.querySelectorAll(".tile")) {
+    const previous = existing.get(fresh.dataset.id);
+    if (!previous) continue;
+    const entered = isActive(fresh) && (!isActive(previous) || (previous.classList.contains("s-turn") && fresh.classList.contains("s-run")));
+    if (!isActive(fresh) && isActive(previous)) {
+      previous.getAnimations?.().filter((a) => a.id === "pop").forEach((a) => a.cancel());
+    }
+    for (const attr of fresh.attributes) previous.setAttribute(attr.name, attr.value);
+    if (previous.innerHTML !== fresh.innerHTML) previous.innerHTML = fresh.innerHTML;
+    fresh.replaceWith(previous);
+    if (entered) popped.push(previous);
+  }
+  container.replaceChildren(template.content);
+  popped.forEach(popTile);
+  layoutResources();
+}
+const resourceGap = 8;
+const resourceSpans = new WeakMap();
+const resourceObserver = new ResizeObserver((entries) => {
+  if (entries.some((entry) => resourceSpans.get(entry.target) !== spanFor(entry.target))) layoutResources();
+});
+const spanFor = (panel) => Math.ceil(panel.getBoundingClientRect().height) + resourceGap;
+function layoutResources() {
+  resourceObserver.disconnect();
+  const grid = document.getElementById("board")?.querySelector(".resources");
+  if (!grid) return;
+  for (const panel of grid.children) {
+    const span = spanFor(panel);
+    resourceSpans.set(panel, span);
+    panel.style.gridRowEnd = `span ${span}`;
+    resourceObserver.observe(panel);
+  }
+}
+const fusionPageSize = 20;
+let fusionSnapshot, fusionPending = false, fusionError = false, fusionLimit = fusionPageSize, fusionPattern = null, renderedFusion;
+const readableToken = (value) => value ? value[0].toUpperCase() + value.slice(1).replaceAll("_", " ") : "Not recorded";
+const elapsed = (ms) => ms == null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+const routeTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+const autoOpenedRoutes = new Set();
+const liveTimer = (since) => `<span class="fusion-live" data-since="${Number(since)}" aria-hidden="true"></span>`;
+function tickFusionTimers() {
+  for (const timer of document.querySelectorAll("#fusion .fusion-live")) {
+    const seconds = Math.max(0, Math.floor((Date.now() - Number(timer.dataset.since)) / 1000));
+    timer.textContent = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+  }
+}
+setInterval(() => { if (mode === "fusion") tickFusionTimers(); }, 1000);
 
+async function fetchFusion() {
+  if (fusionPending || fusionError || state.fusionRevision == null || fusionSnapshot?.revision >= state.fusionRevision) return;
+  fusionPending = true;
+  try {
+    const response = await fetch("fusion");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    fusionSnapshot = await response.json();
+  } catch (error) {
+    fusionError = true;
+    console.warn("Harness Map Fusion history:", error);
+  } finally {
+    fusionPending = false;
+    if (mode === "fusion") scheduleRender();
+  }
+}
+function fusionRouteHtml(route) {
+  const { plan, result, routingFailure, phases, active } = route;
+  const phaseIssue = phases.some((phase) => ["failed", "cancelled"].includes(phase.status));
+  const status = result?.outcome ? readableToken(result.outcome) : active ? "In progress" : routingFailure ? "Routing failed" : phaseIssue ? "Phase failed or cancelled" : "Outcome not recorded";
+  const statusTone = result?.outcome === "completed" ? result.reason ? "issue" : "completed"
+    : !result && active ? "running"
+    : ["failed", "cancelled", "degraded"].includes(result?.outcome) || (!active && (routingFailure || phaseIssue)) ? "issue" : "";
+  const primary = plan?.models.find((item) => item.role === "Primary")?.model;
+  const policy = plan?.policy ?? routingFailure?.policy;
+  const timestamp = route.time == null ? "" : routeTime.format(route.time);
+  const meta = [
+    policy && `Policy: ${policy}`,
+    plan?.pattern && plan.pattern !== route.pattern && `Planned pattern: ${readableToken(plan.pattern)}`,
+    plan?.source && `Source: ${plan.source}`,
+    plan?.matchedRule && `Matched rule: ${plan.matchedRule}`,
+    plan?.selectedRule && `Selected rule: ${plan.selectedRule}`,
+    elapsed(plan?.latencyMs ?? routingFailure?.latencyMs) && `Routing: ${elapsed(plan?.latencyMs ?? routingFailure?.latencyMs)}`,
+    elapsed(result?.durationMs) && `Total: ${elapsed(result.durationMs)}`,
+  ].filter(Boolean).join(" / ");
+  const note = (text) => `<p>${esc(text)}</p>`;
+  return `<details class="fusion-route" data-route="${esc(route.id)}" data-active="${active}">
+    <summary><span class="fusion-route-title"><strong>${esc(route.pattern ? readableToken(route.pattern) : "Pattern not recorded")}</strong>
+      <span class="fusion-outcome" data-state="${statusTone}">${esc(status)}${statusTone === "running" && route.time != null ? ` ${liveTimer(route.time)}` : ""}</span>${timestamp ? `<time datetime="${new Date(route.time).toISOString()}">${esc(timestamp)}</time>` : ""}</span>
+      <span class="fusion-route-models">${primary ? `<span>Planned <code>${esc(primary)}</code></span>` : ""}<span>Final <code>${esc(result?.finalModel ?? "Not recorded")}</code></span></span>
+    </summary>
+    <div class="fusion-body">
+      ${meta ? note(meta) : ""}
+      ${routingFailure ? note(`Routing failed${routingFailure.reason ? `: ${routingFailure.reason}` : ""}${routingFailure.fallbackModel ? `. Fallback selected: ${routingFailure.fallbackModel}` : ""}`) : ""}
+      ${result?.reason ? note(`Outcome reason: ${result.reason}`) : ""}
+      ${result?.awaitingBackgroundWork ? note("The result was reported while background work was still running.") : ""}
+      ${fusionFlowHtml(route)}
+      ${plan?.models.length ? `<h3>Planned models</h3><ul>${plan.models.map(({ role, model, effort }) =>
+        `<li><span class="fusion-label">${esc(role)}</span><span><code>${esc(model)}</code>${effort ? ` <small>(${esc(effort)} effort)</small>` : ""}</span></li>`).join("")}</ul>` : ""}
+      ${plan?.userFollowUp ? note(`Next user turn: ${readableToken(plan.userFollowUp)}`) : ""}
+      ${plan?.compactionFollowUp ? note(`Next compaction: ${readableToken(plan.compactionFollowUp)}`) : ""}
+      ${!meta && !routingFailure && !plan?.models.length && !phases.length && !result?.reason && !result?.awaitingBackgroundWork ? note("No additional routing metadata was recorded.") : ""}
+    </div>
+  </details>`;
+}
+function fusionFlowHtml(route) {
+  const { phases, result, plan, active, routingFailure } = route;
+  const running = active && !result;
+  const finalPhase = result?.finalPhaseId && phases.find((phase) => phase.id === result.finalPhaseId);
+  const card = ({ title, model, status, detail, kind, final = false, state = "", since }) =>
+    `<div class="fusion-pass" data-kind="${esc(kind ?? "")}" data-state="${esc(state)}" data-final="${final}">
+      <span class="fusion-pass-heading"><i aria-hidden="true"></i>${esc(title)}</span>
+      ${model ? `<code>${esc(model)}</code>` : ""}
+      <span class="fusion-pass-status">${esc(status)}${since != null ? ` ${liveTimer(since)}` : ""}</span>
+      ${detail ? `<small>${esc(detail)}</small>` : ""}
+      ${final ? `<span class="fusion-final-tag">Final source</span>` : ""}
+    </div>`;
+  const stages = [card({
+    title: "Routing", kind: "route",
+    model: readableToken(route.pattern),
+    status: routingFailure ? "Routing failed" : plan ? "Route selected" : "Plan not recorded",
+    detail: [plan?.policy ?? routingFailure?.policy, elapsed(plan?.latencyMs ?? routingFailure?.latencyMs)].filter(Boolean).join(" / "),
+  })];
+  for (let index = 0; index < phases.length; index++) {
+    const group = [phases[index]];
+    if (phases[index].kind === "critic") {
+      while (phases[index + 1]?.kind === "critic") group.push(phases[++index]);
+    }
+    stages.push(group.map((phase) => {
+      const live = phase.status === "started" && running;
+      return card({
+        title: readableToken(phase.kind ?? phase.role),
+        kind: phase.kind,
+        model: phase.model ?? "Model not recorded",
+        status: phase.status === "started" ? live ? "Running" : "Outcome not recorded" : readableToken(phase.status),
+        detail: [phase.effort && `${phase.effort} effort`, elapsed(phase.durationMs), phase.reason].filter(Boolean).join(" / "),
+        final: !!result?.finalPhaseId && phase.id === result.finalPhaseId,
+        state: live ? "running" : phase.status,
+        since: live ? phase.firstSeen : undefined,
+      });
+    }).join(""));
+  }
+  if (!phases.length) {
+    const planned = plan?.models.find((item) => item.role === "Primary");
+    stages.push(card(result?.finalModel ? {
+      title: route.pattern === "single" ? "Solver" : "Final model",
+      kind: "primary", model: result.finalModel,
+      status: "Recorded in aggregate result",
+      detail: "No individual phase records", final: !result.finalPhaseId,
+    } : running ? {
+      title: route.pattern === "single" ? "Solver" : "Execution",
+      kind: "primary", state: "running",
+      status: route.pattern === "single" ? "Running" : "Starting",
+      detail: planned ? `Planned: ${planned.model}${planned.effort ? ` (${planned.effort} effort)` : ""}` : "",
+      since: route.time,
+    } : {
+      title: "Execution", status: "Execution not recorded",
+      detail: "Planned models are listed below", state: "unrecorded",
+    }));
+  }
+  const completed = result?.outcome === "completed";
+  const outcome = result?.outcome ? readableToken(result.outcome) : active ? "In progress" : routingFailure ? "Routing failed" : "Outcome not recorded";
+  stages.push(card({
+    title: completed ? "Answer" : "Outcome",
+    kind: "output", model: result?.finalModel,
+    status: outcome,
+    detail: [
+      finalPhase ? `Source: ${readableToken(finalPhase.kind ?? finalPhase.role)}` : result?.finalPhaseId ? "Final source phase not recorded" : undefined,
+      elapsed(result?.durationMs) && `${elapsed(result.durationMs)} total`,
+    ].filter(Boolean).join(" / "),
+    state: result?.outcome ?? (routingFailure ? "failed" : running ? "pending" : ""),
+  }));
+  const unknownOrder = phases.some((phase) => phase.firstSeen == null);
+  const groupedCritics = phases.some((phase, index) => phase.kind === "critic" && phases[index + 1]?.kind === "critic");
+  return `<h3>${phases.length ? "Recorded phases" : "Recorded execution"}</h3>
+    <div class="fusion-flow-wrap">
+      <ol class="fusion-flow" aria-label="${esc(readableToken(route.pattern))} recorded workflow" style="--flow-columns:${stages.length}" data-order="${unknownOrder ? "unknown" : "recorded"}">${stages.map((stage) => `<li>${stage}</li>`).join("")}</ol>
+      ${unknownOrder || groupedCritics ? `<p class="fusion-flow-note">${[
+        unknownOrder && "Some phase timestamps are missing; execution order is unconfirmed.",
+        groupedCritics && "Grouped reviews do not imply parallel execution.",
+      ].filter(Boolean).join(" ")}</p>` : ""}
+    </div>`;
+}
+function renderFusion() {
+  void fetchFusion();
+  const status = document.getElementById("fusion-status");
+  status.textContent = fusionError ? "Routing history could not be loaded." : state.fusionRevision == null ? "Fusion telemetry is unavailable." :
+    !fusionSnapshot ? "Loading routing history..." : !fusionSnapshot.history.length ? "No Fusion routes recorded in this session." : "";
+  status.hidden = !status.textContent;
+  document.getElementById("fusion-retry").hidden = !fusionError;
+  if (!fusionSnapshot) return;
+  const { selection, patterns, history } = fusionSnapshot;
+  if (fusionPattern && !patterns.some(([pattern]) => pattern === fusionPattern)) {
+    fusionPattern = null;
+    fusionLimit = fusionPageSize;
+  }
+  if (renderedFusion?.snapshot === fusionSnapshot && renderedFusion.limit === fusionLimit && renderedFusion.pattern === fusionPattern) return;
+  renderedFusion = { snapshot: fusionSnapshot, limit: fusionLimit, pattern: fusionPattern };
+  const selectionLabel = { fusion: "Copilot Fusion", auto: "Auto", other: "Non-Auto model", unavailable: "Unavailable" }[selection.mode];
+  const stats = [
+    ["Current selection", selectionLabel],
+    ["Committed Fusion tier", readableToken(selection.fusionTier)],
+    ...(selection.autoTier ? [["Committed Auto preference", selection.autoTier]] : []),
+    ["Recorded routes", history.length],
+    ...patterns.map(([pattern, count]) => [readableToken(pattern), count, pattern]),
+  ];
+  const statsPanel = document.getElementById("fusion-stats");
+  const patternFocus = statsPanel.contains(document.activeElement) ? document.activeElement.dataset.pattern : null;
+  statsPanel.innerHTML = stats.map(([label, value, pattern]) => {
+    const content = `<small>${esc(label)}</small><strong>${esc(value)}</strong>`;
+    if (["single", "cascade", "critique"].includes(pattern)) {
+      return `<button type="button" class="fusion-stat pattern" data-pattern="${pattern}" aria-pressed="${pattern === fusionPattern}" aria-controls="fusion-routes">${content}</button>`;
+    }
+    return `<div class="fusion-stat${pattern ? " pattern" : ""}">${content}</div>`;
+  }).join("");
+  if (patternFocus) statsPanel.querySelector(`[data-pattern="${CSS.escape(patternFocus)}"]`)?.focus({ preventScroll: true });
+  document.getElementById("fusion-history").hidden = !history.length;
+  const matching = fusionPattern ? history.filter((route) => route.pattern === fusionPattern) : history;
+  const displayed = matching.slice(0, fusionLimit);
+  document.getElementById("fusion-history-title").textContent = fusionPattern ? `${readableToken(fusionPattern)} routes` : "Route history";
+  document.getElementById("fusion-count").textContent = `${displayed.length} of ${matching.length}`;
+  const list = document.getElementById("fusion-routes");
+  const open = new Set([...list.querySelectorAll("details[open]")].map((row) => row.dataset.route));
+  const focused = document.activeElement?.closest?.("#fusion-routes details")?.dataset.route;
+  list.innerHTML = displayed.map(fusionRouteHtml).join("");
+  for (const row of list.children) {
+    const live = row.dataset.active === "true";
+    if (live && !autoOpenedRoutes.has(row.dataset.route)) {
+      autoOpenedRoutes.add(row.dataset.route);
+      open.add(row.dataset.route);
+    }
+    row.open = open.has(row.dataset.route);
+    if (row.dataset.route === focused) row.firstElementChild.focus({ preventScroll: true });
+  }
+  tickFusionTimers();
+  document.getElementById("fusion-more").hidden = displayed.length >= matching.length;
+}
 function render() {
   if (!state) return;
-  document.getElementById("repo").textContent = "Harness · " + state.repo.name;
-  document.getElementById("branch").textContent = state.repo.branch ? "⎇ " + state.repo.branch : "";
-  const liveEl = document.getElementById("live");
-  liveEl.classList.toggle("on", state.live.tracking);
-  document.getElementById("liveText").textContent = state.live.tracking
-    ? `Live · ${state.history.sessions} earlier session${state.history.sessions === 1 ? "" : "s"} recorded`
-    : "Static view (live tracking only for the session's repo)";
-
-  const cols = COLUMNS.filter((c) => c.key !== "context" || prefs.context);
-  const colsEl = document.getElementById("cols");
-  const focused = document.activeElement?.closest?.(".card");
-  const focusedId = focused && colsEl.contains(focused) ? focused.dataset.id : null;
-  colsEl.style.gridTemplateColumns = `repeat(${cols.length}, minmax(170px, 1fr))`;
-  colsEl.innerHTML = cols.map((c) => {
-    const nodes = state.nodes.filter((n) => c.kinds.includes(n.kind) && visible(n));
-    const total = state.nodes.filter((n) => c.kinds.includes(n.kind)).length;
-    let html = `<div class="col" data-col="${c.key}"><h2><span>${c.title}</span><span>${nodes.length}/${total}</span></h2>`;
-    if (c.key === "orchestration") {
-      html += nodes.filter((n) => n.kind === "session").map(cardHtml).join("");
-      for (const src of SOURCE_ORDER) {
-        const group = nodes.filter((n) => n.kind === "agent" && n.source === src)
-          .sort((a, b) => (isUsed(b) - isUsed(a)) || a.label.localeCompare(b.label));
-        if (group.length) html += `<div class="group">${SOURCE_TAG[src]}</div>` + group.map(cardHtml).join("");
-      }
-    } else if (c.key === "context") {
-      const order = ["instruction", "hook", "extension"];
-      for (const kind of order) {
-        const group = nodes.filter((n) => n.kind === kind);
-        if (!group.length) continue;
-        if (kind !== "session") html += `<div class="group">${KIND_LABEL[kind]}</div>`;
-        html += group.map(cardHtml).join("");
-      }
-    } else {
-      for (const src of SOURCE_ORDER) {
-        const group = nodes.filter((n) => n.source === src).sort((a, b) => (isUsed(b) - isUsed(a)) || a.label.localeCompare(b.label));
-        if (!group.length) continue;
-        html += `<div class="group">${SOURCE_TAG[src]}</div>` + group.map(cardHtml).join("");
-      }
-      if (!nodes.length) html += '<div class="empty">Nothing to show</div>';
-    }
-    return html + "</div>";
-  }).join("");
-  if (focusedId) colsEl.querySelector(`.card[data-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
-  requestAnimationFrame(drawEdges);
+  const fusionView = mode === "fusion";
+  const board = document.getElementById("board");
+  document.getElementById("repo").textContent = state.repo.name;
+  document.getElementById("repo").title = state.repo.root;
+  const live = document.getElementById("live");
+  live.classList.toggle("on", fusionView || state.live.tracking);
+  live.textContent = fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
+  document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+  document.getElementById("sources").hidden = mode !== "inventory";
+  for (const element of [board, document.querySelector(".summary"), document.querySelector(".search"), document.querySelector(".legend")]) element.hidden = fusionView;
+  document.getElementById("fusion").hidden = !fusionView;
+  if (fusionView) { renderFusion(); return; }
+  const turnView = mode === "turn";
+  const turnNodes = turnView ? state.nodes.filter((n) => usedThisTurn(n.id)) : [];
+  let detailLostFocus = false;
+  if (turnView && selectedId && !usedThisTurn(selectedId)) {
+    detailLostFocus = document.getElementById("detail").contains(document.activeElement);
+    closeDetail(false);
+  }
+  document.documentElement.style.setProperty("--sync", `-${Math.round(performance.now())}ms`);
+  const focusId = document.activeElement?.closest?.(".tile")?.dataset.id;
+  const scroll = { x: window.scrollX, y: window.scrollY };
+  document.getElementById("branch").textContent = state.repo.branch || "";
+  const components = state.nodes.filter((n) => n.kind !== "session");
+  const shown = components.filter(visible).length;
+  const used = components.filter(hasActivity).length;
+  document.getElementById("overview").innerHTML = turnView
+    ? state.live.tracking ? `<strong>${turnNodes.length} used this turn</strong>${query ? ` / ${turnNodes.filter(visible).length} matching` : ""}` : ""
+    : mode === "activity"
+      ? `<strong>${used} used</strong> / ${components.length} components${query ? ` / ${shown} matching` : ""}`
+      : `<strong>${shown} shown</strong> / ${components.length} components / ${state.history.sessions} earlier sessions`;
+  document.querySelectorAll("[data-src]").forEach((button) => button.setAttribute("aria-pressed", String(sources[button.dataset.src])));
+  const edges = viewEdges({ includeSessionHistory: true });
+  if (turnView && !turnNodes.some(visible)) {
+    const message = !state.live.tracking ? "Turn activity is not tracked for this repository."
+      : turnNodes.length ? "No matches this turn." : "Nothing recorded this turn yet.";
+    patchTiles(board, `<p class="empty">${message}</p>`);
+  } else {
+    const actors = groupHtml({ key: "actors", title: "Session & agents", kinds: ["session", "agent"] }, edges);
+    const resources = GROUPS.map((group) => groupHtml(group, edges)).join("");
+    patchTiles(board, `${actors ? `<div class="actors">${actors}</div>` : ""}
+      <div class="connection-bar"><span id="connection-text">Select a tile to see who uses it and what it connects to.</span><button id="clear" ${selectedId ? "" : "hidden"}>Clear selection</button></div>
+      ${resources ? `<div class="resources">${resources}</div>` : ""}`);
+  }
+  if (turnView && transientId && !tileFor(transientId)) transientId = null;
+  if (focusId || detailLostFocus) (focusId && tileFor(focusId) || document.getElementById("search")).focus({ preventScroll: true });
+  if (selectedId) renderDetail();
+  highlight();
+  window.scrollTo(scroll.x, scroll.y);
 }
-
-function edgeList() {
-  const map = new Map();
-  const put = (from, to, cls) => {
-    const key = from + "|" + to;
-    const rank = { static: 0, old: 1, cur: 2, run: 3 };
-    if (!map.has(key) || rank[cls] > rank[map.get(key).cls]) map.set(key, { from, to, cls });
-  };
-  for (const e of state.edges) put(e.from, e.to, "static");
-  for (const k of Object.keys(state.history.edges)) { const [f, t] = k.split("|"); put(f, t, "old"); }
-  for (const k of Object.keys(state.live.edges)) { const [f, t] = k.split("|"); put(f, t, "cur"); }
-  for (const k of state.live.turn) if (k.includes("|")) { const [f, t] = k.split("|"); put(f, t, "run"); }
-  for (const id of state.live.running) put("session:session", id, "run");
-  return [...map.values()];
+function scheduleRender() {
+  if (renderFrame !== null) return;
+  renderFrame = requestAnimationFrame(() => { renderFrame = null; render(); });
 }
-
-function drawEdges() {
+function highlight() {
   if (!state) return;
-  const svg = document.getElementById("edges");
-  const main = document.getElementById("main");
-  const cols = document.getElementById("cols");
-  let base = main.getBoundingClientRect();
-  const rect = (id) => {
-    const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    const col = el.closest(".col");
-    return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, col: [...col.parentNode.children].indexOf(col) };
-  };
-  const gaps = new Map();
-  const lane = (gap, key) => {
-    if (!gaps.has(gap)) gaps.set(gap, new Map());
-    const lanes = gaps.get(gap);
-    if (!lanes.has(key)) lanes.set(key, lanes.size);
-    return lanes.get(key);
-  };
-  const edges = edgeList()
-    .sort((a, b) => ["static", "old", "cur", "run"].indexOf(a.cls) - ["static", "old", "cur", "run"].indexOf(b.cls))
-    .filter((e) => rect(e.from) && rect(e.to));
-  let longEdges = 0;
-  for (const e of edges) {
-    const a = rect(e.from), b = rect(e.to);
-    const direction = Math.sign(b.col - a.col);
-    if (!direction) continue;
-    e.sourceGap = direction > 0 ? a.col : a.col - 1;
-    e.sourceLane = lane(e.sourceGap, `source:${e.from}`);
-    if (Math.abs(b.col - a.col) > 1) {
-      e.targetGap = direction > 0 ? b.col - 1 : b.col;
-      e.targetLane = lane(e.targetGap, `target:${e.to}`);
-      e.routeLane = longEdges++;
+  const id = selectedId || transientId;
+  const edges = (mode === "turn" ? viewEdges() : edgeList()).filter((edge) => edge.from === id || edge.to === id);
+  const connected = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
+  for (const tile of document.querySelectorAll(".tile")) {
+    tile.classList.toggle("related", !!id && tile.dataset.id !== id && connected.has(tile.dataset.id));
+    const confirmed = edges.some((edge) => (edge.from === tile.dataset.id || edge.to === tile.dataset.id) && ["cur", "turn", "run"].includes(edge.cls));
+    tile.classList.toggle("related-uncertain", !!id && tile.dataset.id !== id && connected.has(tile.dataset.id) && !confirmed);
+    tile.classList.toggle("unrelated", !!id && tile.dataset.id !== id && !connected.has(tile.dataset.id));
+  }
+  const text = document.getElementById("connection-text");
+  if (!text) return;
+  text.textContent = !id ? "Select a tile to see who uses it and what it connects to."
+    : `${nodeFor(id)?.label || id}: ${edges.filter((edge) => edge.to === id).length} incoming / ${edges.filter((edge) => edge.from === id).length} outgoing${selectedId ? " / pinned" : ""}`;
+}
+function relationHtml(title, edges, direction) {
+  return `<div class="relations"><h3>${title} (${edges.length})</h3>${edges.length ? edges.map((edge) => {
+    const id = direction === "from" ? edge.from : edge.to, node = nodeFor(id);
+    const label = node && ["agent", "session"].includes(node.kind) ? callerChip(id, ["turn", "run"].includes(edge.cls)) : esc(node?.label || id);
+    return `<button class="relation" data-related="${esc(id)}" ${node ? "" : "disabled"}><span>${label}<span class="detail-meta"> / ${esc(SOURCE_TAG[node?.source] || node?.source || "Unknown")}</span></span><small>${EDGE_LABEL[edge.cls]}</small></button>`;
+  }).join("") : '<p class="empty">None recorded</p>'}</div>`;
+}
+const pluginsOf = (m) => [...new Set([m.plugin, ...(m.shadowed || []).map((s) => s.plugin)].filter(Boolean))];
+function pluginHtml(n) {
+  return pluginsOf(n).map((plugin) => {
+    const siblings = state.nodes.filter((m) => m.id !== n.id && pluginsOf(m).includes(plugin))
+      .sort((a, b) => (observedCount(b) > 0) - (observedCount(a) > 0) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label));
+    return `<div class="relations"><h3>Also in plugin ${esc(plugin)} (${siblings.length})</h3>${siblings.length ? siblings.map((m) => {
+      const count = observedCount(m);
+      return `<button class="relation" data-related="${esc(m.id)}"><span>${esc(m.label)}<span class="detail-meta"> / ${KIND_LABEL[m.kind]}</span></span><small>${count ? `Used ${count}x` : "Not used"}</small></button>`;
+    }).join("") : '<p class="empty">Nothing else found in this plugin</p>'}</div>`;
+  }).join("");
+}
+const fileDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+let selectedFileDate;
+
+async function loadFileDate(selection) {
+  try {
+    const response = await fetch(`file-date?id=${encodeURIComponent(selection.id)}`);
+    if (response.status === 204) return;
+    if (!response.ok) throw new Error(`File date request failed (${response.status}).`);
+    const { modifiedAt } = await response.json();
+    selection.label = `Last modified: ${fileDateFormat.format(new Date(modifiedAt))}`;
+  } catch (error) {
+    console.warn("Harness Map file date:", error);
+    selection.label = "Last modified: unavailable";
+  }
+  if (selectedFileDate !== selection) return;
+  const date = document.getElementById("detail-file-date");
+  if (date) {
+    date.textContent = selection.label;
+    date.hidden = false;
+  }
+}
+
+function renderDetail() {
+  const panel = document.getElementById("detail"), n = nodeFor(selectedId);
+  const focused = panel.contains(document.activeElement);
+  const relatedFocus = focused ? document.activeElement.dataset.related : null;
+  const scrollTop = panel.scrollTop;
+  const markdownWasOpen = panel.querySelector(".markdown-preview")?.dataset.id === n?.id && panel.querySelector(".markdown-preview")?.open;
+  if (!n) {
+    panel.innerHTML = '<div class="inspector-heading"><h2 id="detail-title">Component no longer present</h2><button class="close" aria-label="Close details">x</button></div><p>The inventory changed. Clear the selection to return to the current components.</p>';
+  } else {
+    const allEdges = mode === "turn" ? viewEdges() : edgeList();
+    const count = observedCount(n), history = state.history.nodes[n.id];
+    const markdownPath = typeof n.path === "string" && /\.md$/i.test(n.path);
+    const markdownContent = markdownCache.get(n.id) ?? (markdownLoading.has(n.id) ? "Loading Markdown..." : "Open to load this file.");
+    panel.innerHTML = `<div class="inspector-heading"><h2 id="detail-title">${esc(n.label)}</h2><button class="close" aria-label="Close details">x</button></div>
+      <div class="detail-meta">${KIND_LABEL[n.kind]} / ${esc((n.sources || [n.source]).map((s) => SOURCE_TAG[s] || s).join(", "))}${n.plugin ? " / " + esc(n.plugin) : ""}</div>
+      ${n.path ? `<div id="detail-file-date" class="file-date" ${selectedFileDate?.label ? "" : "hidden"}>${esc(selectedFileDate?.label || "")}</div><code>${esc(n.path)}</code>` : ""}
+      ${n.description ? `<p>${esc(n.description)}</p>` : ""}
+      <p>${count ? `Used ${count} ${count === 1 ? "time" : "times"} this session.` : "No recorded usage this session."}${inContext(n) ? " Present in the session prompt." : ""}${isMatch(n) ? " An attempted edit matched the path rule; reading is unconfirmed." : ""}${history ? ` ${history.count} earlier records.` : ""}</p>
+      ${markdownPath ? `<details class="markdown-preview" data-id="${esc(n.id)}" ${markdownWasOpen ? "open" : ""}><summary>Read Markdown file</summary><pre class="markdown-content">${esc(markdownContent)}</pre></details>` : ""}
+      ${!visible(n) ? '<p class="detail-meta">Not shown by the current filters.</p>' : ""}
+      ${relationHtml("Incoming / used by", allEdges.filter((edge) => edge.to === n.id), "from")}
+      ${relationHtml("Outgoing / uses", allEdges.filter((edge) => edge.from === n.id), "to")}
+      ${pluginHtml(n)}`;
+    const preview = panel.querySelector(".markdown-preview");
+    preview?.addEventListener("toggle", () => {
+      if (!preview.open || markdownCache.has(n.id) || markdownLoading.has(n.id)) return;
+      markdownLoading.add(n.id);
+      preview.querySelector(".markdown-content").textContent = "Loading Markdown...";
+      fetch(`/markdown?id=${encodeURIComponent(n.id)}`)
+        .then((response) => {
+          if (!response.ok) throw new Error(response.status === 413 ? "Markdown file is too large to preview." : "Markdown file could not be read.");
+          return response.text();
+        })
+        .then((content) => {
+          markdownCache.set(n.id, content);
+          const current = panel.querySelector(".markdown-preview");
+          if (current?.dataset.id === n.id) current.querySelector(".markdown-content").textContent = content;
+        })
+        .catch((error) => {
+          const current = panel.querySelector(".markdown-preview");
+          if (current?.dataset.id === n.id) current.querySelector(".markdown-content").textContent = error.message;
+        })
+        .finally(() => markdownLoading.delete(n.id));
+    });
+  }
+  panel.hidden = false;
+  if (focused) (relatedFocus && panel.querySelector(`[data-related="${CSS.escape(relatedFocus)}"]`) || panel.querySelector(".close")).focus({ preventScroll: true });
+  panel.scrollTop = scrollTop;
+}
+function select(id) {
+  selectedId = id;
+  selectedFileDate = nodeFor(id)?.path ? { id } : null;
+  document.querySelectorAll(".tile").forEach((tile) => tile.setAttribute("aria-pressed", String(tile.dataset.id === id)));
+  document.getElementById("clear").hidden = false;
+  renderDetail();
+  if (selectedFileDate) void loadFileDate(selectedFileDate);
+  highlight();
+  document.getElementById("announcement").textContent = `Selected ${nodeFor(id)?.label || id}. Connections shown in details.`;
+  document.querySelector("#detail .close").focus({ preventScroll: true });
+}
+function closeDetail(restoreFocus = true) {
+  const previous = selectedId;
+  selectedId = null;
+  selectedFileDate = null;
+  transientId = null;
+  document.getElementById("detail").hidden = true;
+  document.querySelectorAll(".tile").forEach((tile) => tile.setAttribute("aria-pressed", "false"));
+  const clear = document.getElementById("clear");
+  if (clear) clear.hidden = true;
+  if (restoreFocus) (previous && tileFor(previous) || document.getElementById("search")).focus({ preventScroll: true });
+  highlight();
+}
+document.getElementById("sources").innerHTML = SOURCE_ORDER.map((src) => `<button class="source-filter" data-src="${src}" aria-pressed="true">${SOURCE_TAG[src]}</button>`).join("");
+document.querySelector("header").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.mode) {
+    if (button.dataset.mode === "fusion" && mode !== "fusion") {
+      closeDetail(false);
+      fusionError = false;
+    }
+    mode = button.dataset.mode;
+  } else if (button.dataset.src) {
+    sources[button.dataset.src] = !sources[button.dataset.src];
+    try { localStorage.setItem("harness-map-sources", JSON.stringify(sources)); }
+    catch (error) {
+      document.getElementById("err").textContent = "Filters changed, but could not be saved.";
+      document.getElementById("err").hidden = false;
+      console.warn("Harness Map filters:", error);
     }
   }
-  const maxLanes = Math.max(0, ...[...gaps.values()].map((g) => g.size));
-  const gap = Math.max(68, 46 + (maxLanes - 1) * 8);
-  const corridor = longEdges ? 16 + longEdges * 9 : 0;
-  if (cols.style.columnGap !== `${gap}px`) cols.style.columnGap = `${gap}px`;
-  if (cols.style.paddingTop !== `${corridor}px`) cols.style.paddingTop = `${corridor}px`;
-  base = main.getBoundingClientRect();
-  svg.setAttribute("width", main.scrollWidth);
-  svg.setAttribute("height", main.scrollHeight);
-  const laneX = (gapIndex, index) => cols.children[gapIndex].getBoundingClientRect().right - base.left + 22 + index * 8;
-  const corridorTop = cols.getBoundingClientRect().top - base.top;
-  const paths = [];
-  for (const e of edges) {
-    const a = rect(e.from), b = rect(e.to);
-    if (!a || !b) continue;
-    let d;
-    if (b.col === a.col) {
-      const x = a.x - 2, off = 24;
-      d = `M${x},${a.y + a.h / 2} H${x - off} V${b.y + b.h / 2} H${x - 4}`;
-    } else {
-      const forward = b.col > a.col;
-      const x1 = forward ? a.x + a.w : a.x, y1 = a.y + a.h / 2;
-      const x2 = forward ? b.x - 4 : b.x + b.w + 4, y2 = b.y + b.h / 2;
-      const startLane = laneX(e.sourceGap, e.sourceLane);
-      if (e.routeLane === undefined) {
-        d = `M${x1},${y1} H${startLane} V${y2} H${x2}`;
-      } else {
-        const endLane = laneX(e.targetGap, e.targetLane);
-        const y = corridorTop + 8 + e.routeLane * 9;
-        d = `M${x1},${y1} H${startLane} V${y} H${endLane} V${y2} H${x2}`;
-      }
-    }
-    paths.push(`<path class="e e-${e.cls}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${d}" marker-end="url(#m-${e.cls})"/>`);
-  }
-  const marker = (cls, color) => `<marker id="m-${cls}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker>`;
-  const cs = getComputedStyle(document.documentElement);
-  const v = (n) => cs.getPropertyValue(n).trim();
-  svg.innerHTML = `<defs>${marker("static", v("--border"))}${marker("old", v("--old"))}${marker("cur", v("--cur"))}${marker("run", v("--run"))}</defs>${paths.join("")}`;
-  traceCard(document.querySelector(".card:hover")?.dataset.id || document.activeElement?.closest?.(".card")?.dataset.id);
-}
-
-function traceCard(id) {
-  const svg = document.getElementById("edges");
-  const paths = [...svg.querySelectorAll("path.e")];
-  const hasLinks = id && paths.some((path) => path.dataset.from === id || path.dataset.to === id);
-  svg.classList.toggle("tracing", !!hasLinks);
-  for (const path of paths) path.classList.toggle("trace-edge", !!hasLinks && (path.dataset.from === id || path.dataset.to === id));
-}
-
-function showDetail(id) {
-  const n = state.nodes.find((x) => x.id === id);
-  const el = document.getElementById("detail");
-  if (!n) { el.classList.remove("show"); return; }
-  const live = state.live.nodes[id], hist = state.history.nodes[id];
-  const describe = (edge, neighbor) => {
-    const node = state.nodes.find((x) => x.id === neighbor);
-    const source = edge.cls === "static" ? "static" : edge.cls === "old" ? "earlier" : "this session";
-    return `${node?.label || neighbor} (${source})`;
-  };
-  const connections = edgeList();
-  const callers = connections.filter((edge) => edge.to === id).map((edge) => describe(edge, edge.from));
-  const targets = connections.filter((edge) => edge.from === id).map((edge) => describe(edge, edge.to));
-  el.innerHTML = `<button class="close" aria-label="Close">×</button>
-    <div><b>${esc(n.label)}</b> <span class="sub">${KIND_LABEL[n.kind]} · ${esc(n.sources.map((s) => SOURCE_TAG[s] || s).join(", "))}${n.plugin ? " · " + esc(n.plugin) : ""}</span></div>
-    ${n.description ? `<p>${esc(n.description)}</p>` : ""}
-    ${n.path ? `<code>${esc(n.path)}</code>` : ""}
-    <p>${live ? `This session: ×${live.count}, last ${esc(ago(live.last))}<br>` : ""}${hist ? `Earlier: ×${hist.count} in ${hist.sessions} session(s), last ${esc(ago(hist.last))}<br>` : ""}${callers.length ? `From: ${esc([...new Set(callers)].join(", "))}<br>` : ""}${targets.length ? `To: ${esc([...new Set(targets)].join(", "))}<br>` : ""}${!live && !hist ? "Not used yet." : ""}</p>`;
-  el.classList.add("show");
-  el.querySelector(".close").onclick = () => el.classList.remove("show");
-}
-
-document.getElementById("bar").addEventListener("click", (e) => {
-  const b = e.target.closest(".chip");
-  if (!b) return;
-  const k = b.dataset.src || b.dataset.opt;
-  prefs[k] = !prefs[k];
-  localStorage.setItem("harness-map-prefs", JSON.stringify(prefs));
-  syncChips();
   render();
 });
-document.getElementById("cols").addEventListener("click", (e) => {
-  const c = e.target.closest(".card");
-  if (c) showDetail(c.dataset.id);
+document.getElementById("fusion-retry").addEventListener("click", () => {
+  fusionError = false;
+  renderFusion();
 });
-document.getElementById("cols").addEventListener("pointerover", (e) => {
-  const card = e.target.closest(".card");
-  if (card && !card.contains(e.relatedTarget)) traceCard(card.dataset.id);
+document.getElementById("fusion-stats").addEventListener("click", (event) => {
+  const pattern = event.target.closest("button[data-pattern]")?.dataset.pattern;
+  if (!pattern) return;
+  fusionPattern = fusionPattern === pattern ? null : pattern;
+  fusionLimit = fusionPageSize;
+  renderFusion();
 });
-document.getElementById("cols").addEventListener("pointerout", (e) => {
-  const card = e.target.closest(".card");
-  if (card && !card.contains(e.relatedTarget)) traceCard(document.activeElement?.closest?.(".card")?.dataset.id);
+document.getElementById("fusion-more").addEventListener("click", () => {
+  const firstNew = fusionLimit;
+  fusionLimit += fusionPageSize;
+  renderFusion();
+  document.getElementById("fusion-routes").children[firstNew]?.firstElementChild.focus();
 });
-document.getElementById("cols").addEventListener("focusin", (e) => {
-  const card = e.target.closest(".card");
-  if (card) traceCard(card.dataset.id);
+document.getElementById("search").addEventListener("input", (event) => {
+  query = event.target.value.trim().toLowerCase();
+  render();
 });
-document.getElementById("cols").addEventListener("focusout", () => {
-  requestAnimationFrame(() => traceCard(document.querySelector(".card:hover")?.dataset.id || document.activeElement?.closest?.(".card")?.dataset.id));
+document.getElementById("board").addEventListener("click", (event) => {
+  if (event.target.closest("#clear")) { closeDetail(); return; }
+  const tile = event.target.closest(".tile");
+  if (tile) select(tile.dataset.id);
 });
-document.getElementById("cols").addEventListener("keydown", (e) => {
-  const c = e.target.closest(".card");
-  if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showDetail(c.dataset.id); }
+document.getElementById("board").addEventListener("pointerover", (event) => {
+  const tile = event.target.closest(".tile");
+  if (tile) { transientId = tile.dataset.id; highlight(); }
 });
-new ResizeObserver(() => requestAnimationFrame(drawEdges)).observe(document.getElementById("main"));
-syncChips();
-
-function connect() {
-  const es = new EventSource("events");
-  es.onmessage = (e) => {
-    state = JSON.parse(e.data);
-    document.getElementById("err").style.display = "none";
-    render();
-  };
-  es.addEventListener("failure", (e) => {
-    const el = document.getElementById("err");
-    el.textContent = "Scan failed: " + JSON.parse(e.data);
-    el.style.display = "block";
-  });
-  es.onerror = () => { document.getElementById("liveText").textContent = "reconnecting…"; };
-}
-connect();
-setInterval(() => state && render(), 60000);
+document.getElementById("board").addEventListener("pointerleave", () => { transientId = document.activeElement?.closest(".tile")?.dataset.id; highlight(); });
+document.getElementById("board").addEventListener("focusin", (event) => {
+  const tile = event.target.closest(".tile");
+  if (tile) { transientId = tile.dataset.id; highlight(); }
+});
+document.getElementById("board").addEventListener("focusout", () => {
+  requestAnimationFrame(() => { transientId = document.activeElement?.closest(".tile")?.dataset.id || document.querySelector(".tile:hover")?.dataset.id; highlight(); });
+});
+document.getElementById("detail").addEventListener("click", (event) => {
+  if (event.target.closest(".close")) closeDetail();
+  const relation = event.target.closest("[data-related]");
+  if (relation && !relation.disabled) select(relation.dataset.related);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && selectedId) { event.preventDefault(); closeDetail(); return; }
+  const tile = event.target.closest?.(".tile");
+  if (!tile || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  const tiles = [...tile.parentElement.querySelectorAll(".tile")], index = tiles.indexOf(tile);
+  const columns = getComputedStyle(tile.parentElement).gridTemplateColumns.split(" ").length;
+  const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
+  const target = event.key === "Home" ? 0 : event.key === "End" ? tiles.length - 1 : Math.max(0, Math.min(tiles.length - 1, index + delta[event.key]));
+  event.preventDefault();
+  tiles[target].focus();
+});
+const events = new EventSource("events");
+events.onmessage = (event) => {
+  state = JSON.parse(event.data);
+  scheduleRender();
+};
+events.addEventListener("failure", (event) => {
+  const el = document.getElementById("err");
+  el.textContent = "Scan failed: " + JSON.parse(event.data);
+  el.hidden = false;
+});
+events.onerror = () => {
+  document.getElementById("live").textContent = "Reconnecting...";
+  document.getElementById("live").classList.remove("on");
+};
 </script>
 </body>
 </html>
