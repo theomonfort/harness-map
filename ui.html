@@ -37,6 +37,8 @@ h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 650; overflow: hidde
 .tabs { display: flex; flex-wrap: wrap; max-width: 100%; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--wash); flex-shrink: 0; }
 .tab { border: 0; border-radius: 4px; background: transparent; padding: 4px 12px; font-size: 12px; color: var(--muted); }
 .tab[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px #00000014; font-weight: 600; }
+.subtabs { background: transparent; border-style: dashed; }
+.subtabs .tab { padding: 3px 9px; font-size: 11px; }
 .search { margin-left: auto; width: clamp(150px, 24%, 240px); min-width: 0; }
 .search input { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; }
 .legend { display: none; }
@@ -246,12 +248,15 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
     <span class="live" id="live">Connecting...</span>
   </div>
   <div class="toolbar">
-    <div class="tabs" aria-label="View">
-      <button class="tab" data-mode="activity" aria-pressed="true">Activity</button>
-      <button class="tab" data-mode="inventory" aria-pressed="false">Inventory</button>
+    <div class="tabs" aria-label="Section">
+      <button class="tab" data-section="harness" aria-pressed="true">Harness</button>
+      <button class="tab" data-section="workflows" aria-pressed="false" aria-controls="workflows">Agentic Workflows</button>
+      <button class="tab" data-section="fusion" aria-pressed="false" aria-controls="fusion">Copilot Fusion</button>
+    </div>
+    <div class="tabs subtabs" id="harness-views" aria-label="Harness view">
+      <button class="tab" data-mode="inventory" aria-pressed="true">Inventory</button>
+      <button class="tab" data-mode="activity" aria-pressed="false">Activity</button>
       <button class="tab" data-mode="turn" aria-pressed="false">This Turn</button>
-      <button class="tab" data-mode="fusion" aria-pressed="false" aria-controls="fusion">Copilot Fusion</button>
-      <button class="tab" data-mode="workflows" aria-pressed="false" aria-controls="workflows">Agentic workflows</button>
     </div>
     <div class="legend" aria-label="Activity legend">
       <span><i class="running"></i>Running</span>
@@ -317,7 +322,8 @@ try {
   document.getElementById("err").hidden = false;
   console.warn("Harness Map filters:", error);
 }
-let state = null, mode = "activity", selectedId = null, transientId = null, query = "", renderFrame = null;
+const HARNESS_MODES = ["inventory", "activity", "turn"];
+let state = null, mode = "inventory", harnessMode = "inventory", selectedId = null, transientId = null, query = "", renderFrame = null;
 const markdownCache = new Map(), markdownLoading = new Set();
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tileFor = (id) => document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`);
@@ -797,7 +803,10 @@ function render() {
   const live = document.getElementById("live");
   live.classList.toggle("on", !workflowsView && (fusionView || state.live.tracking));
   live.textContent = workflowsView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
+  const section = HARNESS_MODES.includes(mode) ? "harness" : mode;
+  document.querySelectorAll("[data-section]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.section === section)));
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+  document.getElementById("harness-views").hidden = section !== "harness";
   document.getElementById("sources").hidden = mode !== "inventory";
   for (const element of [board, document.querySelector(".summary"), document.querySelector(".legend")]) element.hidden = separateView;
   document.querySelector(".search").hidden = fusionView;
@@ -986,12 +995,14 @@ document.getElementById("sources").innerHTML = SOURCE_ORDER.map((src) => `<butto
 document.querySelector("header").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  if (button.dataset.mode) {
-    if (["fusion", "workflows"].includes(button.dataset.mode) && mode !== button.dataset.mode) {
+  if (button.dataset.section || button.dataset.mode) {
+    const next = button.dataset.mode || (button.dataset.section === "harness" ? harnessMode : button.dataset.section);
+    if (["fusion", "workflows"].includes(next) && mode !== next) {
       closeDetail(false);
       fusionError = false;
     }
-    mode = button.dataset.mode;
+    mode = next;
+    if (HARNESS_MODES.includes(mode)) harnessMode = mode;
   } else if (button.dataset.src) {
     sources[button.dataset.src] = !sources[button.dataset.src];
     try { localStorage.setItem("harness-map-sources", JSON.stringify(sources)); }
