@@ -199,6 +199,22 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
   .fusion-flow[data-order="unknown"] > li + li::before { border-top: 0; border-left: 1px dashed var(--muted); }
 }
 .fusion-button { justify-self: start; padding: 4px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--wash); font-size: 11px; }
+.workflow-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.workflow-head h2 { margin: 0; font-size: 14px; }
+.workflow-head p { margin: 4px 0; color: var(--muted); font-size: 11px; }
+.workflow-head button { flex-shrink: 0; }
+.workflow-table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--border); border-radius: 7px; }
+.workflow-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.workflow-table th, .workflow-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.workflow-table th { background: var(--wash); font-size: 10px; color: var(--muted); }
+.workflow-table tr:last-child td { border-bottom: 0; }
+.workflow-table td:first-child { overflow-wrap: anywhere; min-width: 150px; }
+.workflow-table small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.workflow-table a { color: var(--blue); text-decoration: none; }
+.workflow-table a:hover { text-decoration: underline; }
+.workflow-table .workflow-count { text-align: right; white-space: nowrap; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--green); }
+.workflow-table .workflow-count small { font-size: 10px; font-weight: normal; }
+.workflow-notice { color: var(--orange); font-size: 11px; }
 @media (min-width: 1050px) {
   header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; }
   .heading { justify-content: flex-start; gap: 12px; }
@@ -235,6 +251,7 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <button class="tab" data-mode="inventory" aria-pressed="false">Inventory</button>
       <button class="tab" data-mode="turn" aria-pressed="false">This Turn</button>
       <button class="tab" data-mode="fusion" aria-pressed="false" aria-controls="fusion">Copilot Fusion</button>
+      <button class="tab" data-mode="workflows" aria-pressed="false" aria-controls="workflows">Agentic workflows</button>
     </div>
     <div class="legend" aria-label="Activity legend">
       <span><i class="running"></i>Running</span>
@@ -250,6 +267,20 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 <main id="main">
   <div class="summary"><span id="overview"></span><span id="branch"></span></div>
   <div id="board"></div>
+  <section id="workflows" aria-labelledby="workflows-title" hidden>
+    <div class="workflow-head">
+      <div>
+        <h2 id="workflows-title">Agentic workflows</h2>
+        <p>GitHub Agentic Workflows on the repository's default branch.</p>
+        <p id="workflows-meta"></p>
+      </div>
+      <button class="fusion-button" id="workflows-refresh" type="button">Refresh</button>
+    </div>
+    <p class="empty" id="workflows-status" role="status"></p>
+    <div id="workflows-list"></div>
+    <p class="workflow-notice" id="workflows-pr-status" role="status" hidden></p>
+    <p class="footnote">Merged PRs are attributed by gh-aw workflow markers in PR bodies, in this repository only. PRs without these markers, or created in other repositories, are not counted. Renamed workflows have separate histories.</p>
+  </section>
   <section class="fusion-console" id="fusion" aria-labelledby="fusion-title" hidden>
     <div class="fusion-head">
       <h2 id="fusion-title">Copilot Fusion</h2>
@@ -659,19 +690,113 @@ function renderFusion() {
   tickFusionTimers();
   document.getElementById("fusion-more").hidden = displayed.length >= matching.length;
 }
+let workflowSnapshot, workflowPRs, workflowError = "", workflowPRError = "", workflowPending = false, workflowPRPending = false;
+let workflowRepoKey, workflowRequest = 0, renderedWorkflows;
+function workflowLink(url, label) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" && parsed.host === workflowSnapshot.host && !parsed.username && !parsed.password) {
+      return `<a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+    }
+  } catch { /* Missing links are rendered as text. */ }
+  return esc(label);
+}
+async function workflowFetch(path) {
+  const response = await fetch(path);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "GitHub workflow data could not be loaded.");
+  return data;
+}
+async function loadWorkflows(refresh = false) {
+  const key = state.repo.key;
+  if (workflowRepoKey === key && (workflowPending || (!refresh && (workflowSnapshot || workflowError)))) return;
+  workflowRepoKey = key;
+  const request = ++workflowRequest;
+  workflowPending = true;
+  workflowPRPending = false;
+  workflowSnapshot = workflowPRs = undefined;
+  workflowError = workflowPRError = "";
+  renderWorkflows();
+  try {
+    const snapshot = await workflowFetch(`workflows${refresh ? "?refresh=1" : ""}`);
+    if (request !== workflowRequest) return;
+    workflowSnapshot = snapshot;
+    workflowPending = false;
+    if (snapshot.workflows.length) {
+      workflowPRPending = true;
+      renderWorkflows();
+      try {
+        const prs = await workflowFetch(`workflow-prs${refresh ? "?refresh=1" : ""}`);
+        if (request !== workflowRequest) return;
+        workflowPRs = prs;
+      } catch (error) {
+        if (request !== workflowRequest) return;
+        workflowPRError = error.message;
+      }
+    }
+  } catch (error) {
+    if (request !== workflowRequest) return;
+    workflowError = error.message;
+  } finally {
+    if (request === workflowRequest) {
+      workflowPending = workflowPRPending = false;
+      renderWorkflows();
+    }
+  }
+}
+function renderWorkflows() {
+  const refresh = document.getElementById("workflows-refresh");
+  refresh.disabled = workflowPending || workflowPRPending;
+  document.getElementById("workflows-meta").textContent = workflowSnapshot
+    ? `${workflowSnapshot.host}/${workflowSnapshot.repo} / ${workflowSnapshot.branch} / Updated ${new Date(workflowSnapshot.fetchedAt).toLocaleString()}` : "";
+  const status = document.getElementById("workflows-status");
+  status.textContent = workflowError || (workflowPending ? "Loading repository workflows..." :
+    workflowSnapshot && !workflowSnapshot.workflows.length ? "No GitHub Agentic Workflows found. Workflows are detected by matching .md and .lock.yml files in .github/workflows on the default branch." : "");
+  status.classList.toggle("workflow-notice", !!workflowError);
+  const notice = document.getElementById("workflows-pr-status");
+  notice.textContent = workflowPRError ? `Merged PR counts unavailable: ${workflowPRError}` :
+    workflowPRPending ? "Counting attributed merged PRs..." :
+    workflowPRs ? `${workflowPRs.complete ? "Scanned" : "Partial history: scanned"} ${workflowPRs.scanned.toLocaleString()} of ${workflowPRs.total.toLocaleString()} merged PRs. Counts updated ${new Date(workflowPRs.fetchedAt).toLocaleString()}.${workflowPRs.complete ? "" : " Counts are lower bounds; refresh to try again."}` : "";
+  notice.hidden = !notice.textContent;
+  const html = !workflowSnapshot?.workflows.length ? "" : `<div class="workflow-table-wrap"><table class="workflow-table">
+    <thead><tr><th scope="col">Workflow</th><th scope="col">Latest run</th><th scope="col">Merged PRs</th></tr></thead>
+    <tbody>${workflowSnapshot.workflows.map((workflow) => {
+      const run = workflow.lastRun;
+      const outcome = run?.conclusion || run?.status || "";
+      const tone = ["success", "neutral", "skipped"].includes(outcome) ? "completed" :
+        ["failure", "cancelled", "timed_out", "action_required", "startup_failure"].includes(outcome) ? "issue" : "running";
+      const attributed = workflowPRs && Object.hasOwn(workflowPRs.counts, workflow.id) ? workflowPRs.counts[workflow.id] : 0;
+      const count = workflowPRs ? `${workflowPRs.complete ? "" : "\u2265"}${attributed.toLocaleString()}` :
+        workflowPRPending ? "..." : "Unavailable";
+      return `<tr><td><strong>${workflowLink(workflow.url, workflow.name)}</strong><small>${esc(workflow.path)}</small>
+        ${workflow.state !== "active" ? `<small>${esc(readableToken(workflow.state))}</small>` : ""}</td>
+        <td>${workflow.runError ? `<span class="workflow-notice">${esc(workflow.runError)}</span>` :
+          run ? `${workflowLink(run.url, `Run #${run.number}`)} <span class="fusion-outcome" data-state="${tone}">${esc(readableToken(outcome))}</span>
+            <small>${esc(new Date(run.time).toLocaleString())}</small><small>${esc(run.branch)} / ${esc(run.event)}</small>` : "No runs recorded"}</td>
+        <td class="workflow-count">${esc(count)}${workflowPRs ? "<small>attributed</small>" : ""}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  if (renderedWorkflows !== html) {
+    document.getElementById("workflows-list").innerHTML = html;
+    renderedWorkflows = html;
+  }
+}
 function render() {
   if (!state) return;
   const fusionView = mode === "fusion";
+  const workflowsView = mode === "workflows";
+  const separateView = fusionView || workflowsView;
   const board = document.getElementById("board");
   document.getElementById("repo").textContent = state.repo.name;
   document.getElementById("repo").title = state.repo.root;
   const live = document.getElementById("live");
-  live.classList.toggle("on", fusionView || state.live.tracking);
-  live.textContent = fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
+  live.classList.toggle("on", !workflowsView && (fusionView || state.live.tracking));
+  live.textContent = workflowsView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
   document.getElementById("sources").hidden = mode !== "inventory";
-  for (const element of [board, document.querySelector(".summary"), document.querySelector(".search"), document.querySelector(".legend")]) element.hidden = fusionView;
+  for (const element of [board, document.querySelector(".summary"), document.querySelector(".search"), document.querySelector(".legend")]) element.hidden = separateView;
   document.getElementById("fusion").hidden = !fusionView;
+  document.getElementById("workflows").hidden = !workflowsView;
+  if (workflowsView) { void loadWorkflows(); renderWorkflows(); return; }
   if (fusionView) { renderFusion(); return; }
   const turnView = mode === "turn";
   const turnNodes = turnView ? state.nodes.filter((n) => usedThisTurn(n.id)) : [];
@@ -848,7 +973,7 @@ document.querySelector("header").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   if (button.dataset.mode) {
-    if (button.dataset.mode === "fusion" && mode !== "fusion") {
+    if (["fusion", "workflows"].includes(button.dataset.mode) && mode !== button.dataset.mode) {
       closeDetail(false);
       fusionError = false;
     }
@@ -868,6 +993,7 @@ document.getElementById("fusion-retry").addEventListener("click", () => {
   fusionError = false;
   renderFusion();
 });
+document.getElementById("workflows-refresh").addEventListener("click", () => { void loadWorkflows(true); });
 document.getElementById("fusion-stats").addEventListener("click", (event) => {
   const pattern = event.target.closest("button[data-pattern]")?.dataset.pattern;
   if (!pattern) return;

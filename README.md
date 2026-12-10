@@ -8,6 +8,22 @@ Select a tile to see usage, related components, and the last-modified date
 for file-backed entries. The Copilot Fusion tab shows this session's routing
 decisions and live progress when the runtime reports it.
 
+The Agentic workflows tab lists GitHub Agentic Workflows from the repository's
+default branch (matching `.github/workflows/*.md` and `*.lock.yml` files).
+Each entry shows its latest Actions run across all branches, including the branch
+and trigger, and the number of merged PRs attributed to it by gh-aw markers.
+It requires an installed, authenticated `gh` CLI with repository and Actions read
+access. GitHub Enterprise hosts are selected from the repository's origin remote.
+
+Workflow data loads only when the tab is opened. Use Refresh to fetch new data;
+run snapshots are cached for one minute and merged PR counts for five minutes.
+Counts scan merged PR bodies in this repository, not bot authors or search
+results. Unmarked PRs, PRs in other repositories, and a renamed workflow's former
+ID are excluded. Both current `gh-aw-workflow-id` and legacy combined provenance
+markers are supported. A scan is bounded to 5,000 PRs or about one minute; partial
+counts are explicitly marked as lower bounds, and failed requests show unavailable
+counts rather than zero. No workflow runs, PRs, or repository files are changed.
+
 ## Install
 
 The extension requires a Copilot runtime with canvas support. The runtime
@@ -47,7 +63,7 @@ read.
 The development checkout, installed extension, and chezmoi-managed files are
 independent copies. Review differences and preserve local edits before syncing
 changes between them; updates do not propagate automatically. Copy only the
-six source files, never the `artifacts` directory.
+seven source files, never the `artifacts` directory.
 
 After updating the installed files, add them to chezmoi individually:
 
@@ -58,5 +74,8 @@ chezmoi add --secrets=error \
   "$HOME/.copilot/extensions/harness-map/instructions.mjs" \
   "$HOME/.copilot/extensions/harness-map/scan.mjs" \
   "$HOME/.copilot/extensions/harness-map/ui.html" \
-  "$HOME/.copilot/extensions/harness-map/usage.mjs"
+  "$HOME/.copilot/extensions/harness-map/usage.mjs" \
+  "$HOME/.copilot/extensions/harness-map/workflows.mjs"
 ```
+
+Run the workflow data tests with `node --test workflows.test.mjs`.

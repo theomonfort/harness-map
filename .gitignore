@@ -7,3 +7,5 @@
 !scan.mjs
 !ui.html
 !usage.mjs
+!workflows.mjs
+!workflows.test.mjs

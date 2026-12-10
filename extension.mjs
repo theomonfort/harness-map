@@ -11,6 +11,7 @@ import { scanHarness, resolveRepo, nodeId, extensionNodeId, norm } from "./scan.
 import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
+import { createWorkflowService } from "./workflows.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SESSION_NODE = "session:session";
@@ -500,8 +501,32 @@ function broadcastAll() {
 }
 
 async function startServer(entry) {
+    const workflowServices = new Map();
+    function workflowService() {
+        const root = resolveRepo(entry.repoPath || sessionCwd).root;
+        if (!workflowServices.has(root)) workflowServices.set(root, createWorkflowService(root));
+        return workflowServices.get(root);
+    }
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://127.0.0.1");
+        if (["/workflows", "/workflow-prs"].includes(url.pathname) && req.method === "GET") {
+            if (req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
+                res.writeHead(403);
+                res.end();
+                return;
+            }
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            const service = workflowService();
+            const refresh = url.searchParams.get("refresh") === "1";
+            const result = url.pathname === "/workflows" ? service.workflows(refresh) : service.mergedPRs(refresh);
+            result.then((data) => res.end(JSON.stringify(data))).catch((error) => {
+                res.statusCode = 502;
+                res.end(JSON.stringify({ error: error.message }));
+            });
+            return;
+        }
         if (url.pathname === "/events") {
             res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
             entry.clients.add(res);
@@ -636,7 +661,7 @@ const session = await joinSession({
             createCanvas({
                 id: "harness-map",
                 displayName: "Harness Map",
-                description: "Map a repo's Copilot harness, follow live usage, and inspect the session's recorded Fusion routes.",
+                description: "Map a repo's Copilot harness, follow live usage, inspect Fusion routes, and view Agentic Workflows.",
                 inputSchema: {
                     type: "object",
                     properties: {
