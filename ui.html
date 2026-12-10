@@ -259,7 +259,7 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <span><i class="context"></i>Context only</span>
       <span><i class="earlier"></i>Earlier</span>
     </div>
-    <label class="search"><span class="sr-only">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
+    <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
   </div>
   <div id="sources" role="group" aria-label="Inventory sources" hidden></div>
 </header>
@@ -691,7 +691,10 @@ function renderFusion() {
   document.getElementById("fusion-more").hidden = displayed.length >= matching.length;
 }
 let workflowSnapshot, workflowPRs, workflowError = "", workflowPRError = "", workflowPending = false, workflowPRPending = false;
-let workflowRepoKey, workflowRequest = 0, renderedWorkflows;
+let workflowRepoKey, workflowRequest = 0, renderedWorkflows, workflowQuery = "";
+function workflowMatches(workflow) {
+  return !workflowQuery || `${workflow.name} ${workflow.id} ${workflow.path} ${workflow.state}`.toLowerCase().includes(workflowQuery);
+}
 function workflowLink(url, label) {
   try {
     const parsed = new URL(url);
@@ -758,9 +761,12 @@ function renderWorkflows() {
     workflowPRPending ? "Counting attributed merged PRs..." :
     workflowPRs ? `${workflowPRs.complete ? "Scanned" : "Partial history: scanned"} ${workflowPRs.scanned.toLocaleString()} of ${workflowPRs.total.toLocaleString()} merged PRs. Counts updated ${new Date(workflowPRs.fetchedAt).toLocaleString()}.${workflowPRs.complete ? "" : " Counts are lower bounds; refresh to try again."}` : "";
   notice.hidden = !notice.textContent;
-  const html = !workflowSnapshot?.workflows.length ? "" : `<div class="workflow-table-wrap"><table class="workflow-table">
+  const all = workflowSnapshot?.workflows || [];
+  const matching = all.filter(workflowMatches);
+  const html = !all.length ? "" : !matching.length ? `<p class="empty">No workflows match "${esc(workflowQuery)}".</p>` :
+    `${workflowQuery ? `<p class="summary"><span><strong>${matching.length} matching</strong> / ${all.length} workflows</span></p>` : ""}<div class="workflow-table-wrap"><table class="workflow-table">
     <thead><tr><th scope="col">Workflow</th><th scope="col">Latest run</th><th scope="col">Merged PRs</th></tr></thead>
-    <tbody>${workflowSnapshot.workflows.map((workflow) => {
+    <tbody>${matching.map((workflow) => {
       const run = workflow.lastRun;
       const outcome = run?.conclusion || run?.status || "";
       const tone = ["success", "neutral", "skipped"].includes(outcome) ? "completed" :
@@ -793,7 +799,15 @@ function render() {
   live.textContent = workflowsView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
   document.getElementById("sources").hidden = mode !== "inventory";
-  for (const element of [board, document.querySelector(".summary"), document.querySelector(".search"), document.querySelector(".legend")]) element.hidden = separateView;
+  for (const element of [board, document.querySelector(".summary"), document.querySelector(".legend")]) element.hidden = separateView;
+  document.querySelector(".search").hidden = fusionView;
+  const search = document.getElementById("search");
+  const searchLabel = workflowsView ? "Find a workflow" : "Find a component";
+  if (search.placeholder !== `${searchLabel}...`) {
+    search.placeholder = `${searchLabel}...`;
+    document.getElementById("search-label").textContent = searchLabel;
+    search.value = workflowsView ? workflowQuery : query;
+  }
   document.getElementById("fusion").hidden = !fusionView;
   document.getElementById("workflows").hidden = !workflowsView;
   if (workflowsView) { void loadWorkflows(); renderWorkflows(); return; }
@@ -1008,7 +1022,9 @@ document.getElementById("fusion-more").addEventListener("click", () => {
   document.getElementById("fusion-routes").children[firstNew]?.firstElementChild.focus();
 });
 document.getElementById("search").addEventListener("input", (event) => {
-  query = event.target.value.trim().toLowerCase();
+  const value = event.target.value.trim().toLowerCase();
+  if (mode === "workflows") workflowQuery = value;
+  else query = value;
   render();
 });
 document.getElementById("board").addEventListener("click", (event) => {

@@ -15,7 +15,9 @@ and trigger, and the number of merged PRs attributed to it by gh-aw markers.
 It requires an installed, authenticated `gh` CLI with repository and Actions read
 access. GitHub Enterprise hosts are selected from the repository's origin remote.
 
-Workflow data loads only when the tab is opened. Use Refresh to fetch new data;
+Workflow data loads only when the tab is opened. Use the search box to filter
+workflows by name, ID, or path; it keeps its own query separate from the
+component search. Use Refresh to fetch new data;
 run snapshots are cached for one minute and merged PR counts for five minutes.
 Counts scan merged PR bodies in this repository, not bot authors or search
 results. Unmarked PRs, PRs in other repositories, and a renamed workflow's former
