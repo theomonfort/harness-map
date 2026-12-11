@@ -26,6 +26,8 @@ installation is needed.
 
 ## What it does
 
+- **Repository link:** The repository name in the header links to the
+  repository on GitHub when its `origin` remote is a GitHub URL.
 - **Harness map:** Browse agents, instructions, skills, commands, MCP servers,
   hooks, and extensions. Inventory includes configurations for Copilot,
   Claude Code, Gemini CLI, Codex, Cursor, and Windsurf. Filter by tool or select

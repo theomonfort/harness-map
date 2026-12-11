@@ -34,6 +34,9 @@ header { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .architecture-open:disabled { opacity: .6; cursor: default; }
 .architecture-status { margin: 6px 0 0; color: var(--text-color-danger, #b42318); font-size: 11px; }
 h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+h1 a { color: inherit; text-decoration: none; }
+h1 a:hover { color: var(--blue); text-decoration: underline; }
+h1 a span { color: var(--muted); font-weight: 500; }
 .live { display: flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 11px; color: var(--muted); }
 .live::before { content: ""; width: 6px; height: 6px; background: var(--muted); border-radius: 50%; }
 .live.on::before { background: var(--green); box-shadow: 0 0 0 3px var(--green-wash); }
@@ -341,6 +344,21 @@ try {
 const HARNESS_MODES = ["inventory", "activity", "turn"];
 let state = null, mode = "inventory", harnessMode = "inventory", selectedId = null, transientId = null, query = "", renderFrame = null;
 let architectureOpening = false, architectureOpenError = "";
+function renderRepoTitle() {
+  const title = document.getElementById("repo");
+  let url = "";
+  try {
+    const parsed = new URL(state.repoUrl);
+    if (parsed.protocol === "https:" && !parsed.username && !parsed.password) url = parsed.href;
+  } catch { /* No GitHub remote: plain name. */ }
+  const key = `${state.repo.name}|${url}`;
+  title.title = state.repo.root;
+  if (title.dataset.key === key) return;
+  title.dataset.key = key;
+  title.innerHTML = url
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(state.repo.name)} on GitHub">${esc(state.repo.name)} <span aria-hidden="true">&#8599;</span></a>`
+    : esc(state.repo.name);
+}
 function renderArchitecture() {
   const button = document.getElementById("open-architecture");
   button.hidden = !state?.architecture && !state?.architectureError;
@@ -886,8 +904,7 @@ function render() {
   const workflowsView = mode === "workflows";
   const separateView = fusionView || workflowsView;
   const board = document.getElementById("board");
-  document.getElementById("repo").textContent = state.repo.name;
-  document.getElementById("repo").title = state.repo.root;
+  renderRepoTitle();
   const live = document.getElementById("live");
   live.classList.toggle("on", !workflowsView && (fusionView || state.live.tracking));
   live.textContent = workflowsView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
