@@ -7,117 +7,139 @@
 <style>
 :root {
   color-scheme: light dark;
-  --paper: #fcfbf7;
-  --ink: #303638;
-  --muted: #6a7274;
-  --line: #9da5a5;
-  --blue: #426d99;
-  --blue-fill: #eaf2fc;
-  --green: #47765c;
-  --green-fill: #edf5e9;
-  --purple: #806499;
-  --purple-fill: #f2ecf7;
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --wash: #f6f8fa;
+  --blue: #0969da; --blue-wash: #ddf4ff; --green: #1a7f37; --purple: #8250df; --orange: #bc4c00;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #191d20; --ink: #e5e9e9; --muted: #a4afb2; --line: #677579;
-    --blue: #9ebfe7; --blue-fill: #222f40;
-    --green: #a9cc9b; --green-fill: #26362a;
-    --purple: #c8a9e3; --purple-fill: #332a40;
+    --bg: #0d1117; --fg: #f0f6fc; --muted: #9198a1; --border: #3d444d; --wash: #151b23;
+    --blue: #4493f8; --blue-wash: #121d2f; --green: #3fb950; --purple: #ab7df8; --orange: #db6d28;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Segoe Print", "Bradley Hand", "Chalkboard SE", cursive; }
-main { max-width: 1280px; margin: auto; padding: 18px 20px; }
-h1 { margin: 0 0 4px 18px; font-size: 24px; font-weight: 500; }
-figure { margin: 0; overflow-x: auto; }
-svg { display: block; width: 100%; min-width: 740px; height: auto; }
-text { fill: var(--ink); font-size: 21px; }
-.small { fill: var(--muted); font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-.label { fill: var(--muted); font-size: 18px; }
-.file { fill: var(--muted); font: 14px "SFMono-Regular", Consolas, monospace; }
-.box { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
-.boundary { fill: none; stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 9 8; }
-.blue { fill: var(--blue-fill); stroke: var(--blue); }
-.green { fill: var(--green-fill); stroke: var(--green); }
-.purple { fill: var(--purple-fill); stroke: var(--purple); }
-.arrow { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
-.storage { marker-start: url(#back); }
-.github { stroke: var(--green); marker-end: url(#green-arrow); }
-@media print { :root { color-scheme: light; } main { padding: 0; } svg { min-width: 0; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+header { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+h1 { margin: 0; font-size: 15px; font-weight: 650; }
+header span { color: var(--muted); font: 10px "SFMono-Regular", Consolas, monospace; letter-spacing: .075em; text-transform: uppercase; }
+main { padding: 16px; overflow-x: auto; }
+svg { display: block; width: 100%; max-width: 1160px; min-width: 760px; height: auto; margin: auto; }
+svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.panel { fill: var(--wash); stroke: var(--border); }
+.heading { fill: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .075em; }
+.tile { fill: var(--bg); stroke: var(--border); }
+.tile.core { fill: var(--blue-wash); stroke: var(--blue); stroke-width: 1.5; }
+.accent { fill: var(--blue); }
+.name { font-size: 13px; font-weight: 600; }
+.core-name { font-size: 15px; font-weight: 650; }
+.sub { fill: var(--muted); font-size: 11px; }
+.mono { fill: var(--muted); font: 10px "SFMono-Regular", Consolas, monospace; }
+.tag { fill: var(--muted); font: 9px "SFMono-Regular", Consolas, monospace; }
+.edge { fill: none; stroke: var(--muted); stroke-width: 1.25; stroke-linejoin: round; }
+.edge.blue { stroke: var(--blue); }
+.edge.dashed { stroke-dasharray: 4 4; }
+.edge-label { fill: var(--muted); font: 10px "SFMono-Regular", Consolas, monospace; }
+.head { fill: var(--muted); }
+.head.blue { fill: var(--blue); }
 </style>
 </head>
 <body>
+<header><h1>theomonfort/harness-map</h1><span>Architecture</span></header>
 <main>
-<h1>Harness Map</h1>
-<figure aria-label="Harness Map architecture diagram">
-<svg viewBox="0 0 1120 740" role="img" aria-labelledby="graph-title graph-description">
-  <title id="graph-title">Where Harness Map runs and where its information comes from</title>
-  <desc id="graph-description">On your Mac, a Node.js extension reads repository and personal configuration, observes Copilot session events, and stores local history. It gets workflows, runs and pull requests from GitHub through gh. It sends live updates over localhost to the Harness Map canvas in the Copilot app. One click opens the repository's HTML architecture file in a separate canvas.</desc>
+<svg viewBox="0 0 1120 500" role="img" aria-labelledby="t d">
+  <title id="t">Harness Map architecture</title>
+  <desc id="d">Repository config, local config, Copilot session events, GitHub data through gh, and the repository architecture file flow into the Harness Map Node.js extension on your Mac. It saves usage history locally and serves two canvases in the Copilot app over localhost: Harness Map, and a read-only Architecture canvas opened in one click.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M2 2 10 6 2 10" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
-    <marker id="back" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M2 2 10 6 2 10" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
-    <marker id="green-arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto"><path d="M2 2 10 6 2 10" fill="none" stroke="var(--green)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head blue" d="M0 0 10 5 0 10z"/></marker>
   </defs>
 
-  <rect class="boundary" x="18" y="24" width="1084" height="562" rx="20"/>
-  <text class="label" x="40" y="56">Your Mac</text>
+  <!-- Inputs -->
+  <rect class="panel" x="20" y="20" width="300" height="460" rx="8"/>
+  <text class="heading" x="36" y="44">INPUTS</text>
+  <text class="mono" x="304" y="44" text-anchor="end">4</text>
 
-  <path class="box" d="M53 103 Q172 100 294 104 L296 211 Q175 214 55 210 Z"/>
-  <text x="175" y="140" text-anchor="middle">Repo + local config</text>
-  <text class="small" x="175" y="169" text-anchor="middle">Agents, skills, MCP, rules...</text>
-  <text class="small" x="175" y="194" text-anchor="middle">Repo files, ~/.copilot, plugins</text>
+  <rect class="tile" x="36" y="60" width="268" height="88" rx="5"/>
+  <text class="name" x="50" y="86">Repo + local config</text>
+  <text class="tag" x="292" y="86" text-anchor="end">Repo / Local</text>
+  <text class="sub" x="50" y="108">Agents, skills, MCP, instructions, hooks</text>
+  <text class="mono" x="50" y="130">.github/  ~/.copilot/  plugins</text>
 
-  <path class="box" d="M54 263 Q175 260 296 264 L294 365 Q176 369 53 365 Z"/>
-  <text x="175" y="300" text-anchor="middle">Copilot session</text>
-  <text class="small" x="175" y="330" text-anchor="middle">Tool calls, subagents,</text>
-  <text class="small" x="175" y="351" text-anchor="middle">Fusion routing events</text>
+  <rect class="tile" x="36" y="162" width="268" height="88" rx="5"/>
+  <text class="name" x="50" y="188">Copilot session</text>
+  <text class="tag" x="292" y="188" text-anchor="end">Runtime</text>
+  <text class="sub" x="50" y="210">Tool calls, subagents, Fusion routes</text>
+  <text class="mono" x="50" y="232">session events</text>
 
-  <path class="box blue" d="M416 201 Q559 197 702 202 L705 361 Q560 365 415 361 Z"/>
-  <text x="560" y="240" text-anchor="middle" style="font-size:26px">Harness Map</text>
-  <text x="560" y="272" text-anchor="middle">Node.js extension</text>
-  <text class="small" x="560" y="305" text-anchor="middle">Scans files + tracks this session</text>
-  <text class="file" x="560" y="338" text-anchor="middle">extension.mjs</text>
+  <rect class="tile" x="36" y="264" width="268" height="88" rx="5"/>
+  <text class="name" x="50" y="290">GitHub</text>
+  <text class="tag" x="292" y="290" text-anchor="end">Remote</text>
+  <text class="sub" x="50" y="312">Workflows, Actions runs, merged PRs</text>
+  <text class="mono" x="50" y="334">gh api</text>
 
-  <path class="arrow" d="M297 157 Q351 154 414 227"/>
-  <text class="label" x="328" y="154">reads</text>
-  <path class="arrow" d="M297 314 Q350 317 413 301"/>
-  <text class="label" x="321" y="295">events</text>
+  <rect class="tile" x="36" y="366" width="268" height="88" rx="5"/>
+  <text class="name" x="50" y="392">Architecture file</text>
+  <text class="tag" x="292" y="392" text-anchor="end">Repo</text>
+  <text class="sub" x="50" y="414">Human-readable diagram (this page)</text>
+  <text class="mono" x="50" y="436">.github/architecture/index.html</text>
 
-  <rect class="boundary" x="813" y="96" width="263" height="458" rx="16"/>
-  <text class="label" x="838" y="128">Copilot app</text>
-  <path class="box blue" d="M835 159 Q944 156 1055 160 L1053 272 Q946 275 836 271 Z"/>
-  <text x="945" y="200" text-anchor="middle">Harness Map canvas</text>
-  <text class="small" x="945" y="234" text-anchor="middle">Harness / Workflows / Fusion</text>
-  <path class="arrow" d="M706 243 Q761 243 834 216"/>
-  <text class="label" x="741" y="188" text-anchor="middle">localhost</text>
-  <text class="small" x="759" y="287" text-anchor="middle">live updates</text>
+  <!-- Extension -->
+  <rect class="panel" x="400" y="20" width="320" height="460" rx="8"/>
+  <text class="heading" x="416" y="44">YOUR MAC / NODE.JS EXTENSION</text>
 
-  <path class="box" d="M54 446 Q174 442 294 446 L296 537 Q175 541 54 537 Z"/>
-  <text x="175" y="481" text-anchor="middle">Local history + cache</text>
-  <text class="file" x="175" y="512" text-anchor="middle">~/.copilot/.../artifacts</text>
-  <path class="arrow storage" d="M297 489 Q349 487 352 426 L352 365 Q353 342 413 342"/>
-  <text class="label" x="304" y="413" text-anchor="middle" style="font-size:16px">save / load</text>
+  <rect class="tile core" x="416" y="150" width="288" height="150" rx="5"/>
+  <rect class="accent" x="416" y="150" width="4" height="150" rx="2"/>
+  <text class="core-name" x="436" y="182">Harness Map</text>
+  <text class="tag" x="692" y="182" text-anchor="end">extension.mjs</text>
+  <text class="sub" x="436" y="210">Scans config into a graph</text>
+  <text class="sub" x="436" y="230">Tracks what this session uses</text>
+  <text class="sub" x="436" y="250">Serves canvases on 127.0.0.1</text>
+  <text class="mono" x="436" y="280">scan / usage / fusion / workflows</text>
 
-  <path class="box purple" d="M421 449 Q562 447 704 451 L702 537 Q560 540 421 536 Z"/>
-  <text x="562" y="481" text-anchor="middle">Repo architecture file</text>
-  <text class="file" x="562" y="512" text-anchor="middle">.github/architecture/index.html</text>
-  <path class="box purple" d="M837 446 Q946 443 1054 447 L1053 534 Q944 538 835 534 Z"/>
-  <text x="945" y="481" text-anchor="middle">Architecture canvas</text>
-  <text class="small" x="945" y="511" text-anchor="middle">Read-only HTML</text>
-  <path class="arrow" d="M705 490 Q761 487 834 490"/>
-  <text class="label" x="768" y="471" text-anchor="middle">renders</text>
-  <path class="arrow" d="M945 277 Q941 359 945 442"/>
-  <text x="965" y="362" style="font-size:18px">1 click</text>
+  <rect class="tile" x="416" y="372" width="288" height="82" rx="5"/>
+  <text class="name" x="430" y="398">Local history + cache</text>
+  <text class="tag" x="692" y="398" text-anchor="end">Local</text>
+  <text class="sub" x="430" y="420">Usage per session, GitHub snapshots</text>
+  <text class="mono" x="430" y="440">~/.copilot/extensions/harness-map/artifacts</text>
 
-  <path class="box green" d="M54 635 Q175 632 295 636 L294 720 Q175 723 54 719 Z"/>
-  <text x="175" y="669" text-anchor="middle">GitHub</text>
-  <text class="small" x="175" y="699" text-anchor="middle">Workflows, runs, merged PRs</text>
-  <path class="arrow github" d="M298 678 L384 678 Q393 678 393 668 L393 362 Q392 323 414 323"/>
-  <text class="label" x="421" y="625">GitHub API via gh</text>
-  <text class="small" x="421" y="650">Fetched when you open Workflows</text>
+  <!-- Copilot app -->
+  <rect class="panel" x="800" y="20" width="300" height="460" rx="8"/>
+  <text class="heading" x="816" y="44">COPILOT APP</text>
+  <text class="mono" x="1084" y="44" text-anchor="end">2</text>
+
+  <rect class="tile" x="816" y="110" width="268" height="100" rx="5"/>
+  <text class="name" x="830" y="136">Harness Map canvas</text>
+  <text class="tag" x="1072" y="136" text-anchor="end">ui.html</text>
+  <text class="sub" x="830" y="158">Harness / Workflows / Fusion</text>
+  <text class="sub" x="830" y="178">Live map, filters, details</text>
+
+  <rect class="tile" x="816" y="300" width="268" height="100" rx="5"/>
+  <text class="name" x="830" y="326">Architecture canvas</text>
+  <text class="tag" x="1072" y="326" text-anchor="end">Read-only</text>
+  <text class="sub" x="830" y="348">Sandboxed HTML, no scripts</text>
+  <text class="sub" x="830" y="368">or network access</text>
+
+  <!-- Edges: inputs to extension -->
+  <path class="edge" d="M304 104 H380 V190 H414" marker-end="url(#a)"/>
+  <text class="edge-label" x="312" y="98">read</text>
+  <path class="edge" d="M304 206 H352 V220 H414" marker-end="url(#a)"/>
+  <text class="edge-label" x="312" y="200">events</text>
+  <path class="edge" d="M304 308 H352 V250 H414" marker-end="url(#a)"/>
+  <text class="edge-label" x="312" y="302">fetch</text>
+  <path class="edge" d="M304 410 H380 V280 H414" marker-end="url(#a)"/>
+  <text class="edge-label" x="312" y="404">read</text>
+
+  <!-- Extension and history -->
+  <path class="edge" d="M560 302 V370" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="edge-label" x="570" y="340">save / load</text>
+
+  <!-- Extension to canvases -->
+  <path class="edge blue" d="M704 200 H760 V160 H814" marker-end="url(#ab)"/>
+  <text class="edge-label" x="712" y="192">live (SSE)</text>
+  <path class="edge blue" d="M704 260 H760 V350 H814" marker-end="url(#ab)"/>
+  <text class="edge-label" x="712" y="252">serve</text>
+  <path class="edge blue dashed" d="M950 212 V298" marker-end="url(#ab)"/>
+  <text class="edge-label" x="960" y="259">1 click</text>
 </svg>
-</figure>
 </main>
 </body>
 </html>

@@ -3,6 +3,7 @@
 // instructions, hooks, extensions) and highlights what this session is using.
 
 import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, dirname, isAbsolute, relative, sep } from "node:path";
@@ -12,7 +13,7 @@ import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, 
 import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
-import { createWorkflowService, workflowDefinition } from "./workflows.mjs";
+import { createWorkflowService, parseGitHubRemote, workflowDefinition } from "./workflows.mjs";
 import { architectureDocument, startArchitectureServer } from "./architecture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -81,6 +82,23 @@ const knownExtensions = new Map(); // extension node id -> source
 const runtimeExtensionOwners = new Map(); // runtime source/name -> Set<extension node id>
 const scanCache = new Map();
 const historyCache = new Map();
+const repoUrls = new Map();
+
+// Built from the parsed origin so credentials in the remote never reach the canvas.
+function repoWebUrl(root) {
+    if (!repoUrls.has(root)) {
+        let url = null;
+        try {
+            const remote = execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: root, encoding: "utf8", timeout: 5000 });
+            const { host, owner, name } = parseGitHubRemote(remote);
+            url = `https://${host}/${owner}/${name}`;
+        } catch {
+            // No origin, or not a GitHub-style remote: show the name without a link.
+        }
+        repoUrls.set(root, url);
+    }
+    return repoUrls.get(root);
+}
 
 function scanFor(repoPath) {
     const key = repoPath || sessionCwd;
@@ -464,6 +482,7 @@ function buildState(repoPath) {
     }
     return {
         ...scan,
+        repoUrl: repoWebUrl(scan.repo.root),
         architecture,
         architectureError,
         sessionId,
@@ -797,6 +816,7 @@ const session = await joinSession({
                             instr.reload();
                             scanCache.clear();
                             historyCache.clear();
+                            repoUrls.clear();
                             loadExtensionMap();
                             broadcastAll();
                             return { refreshed: true };
