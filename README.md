@@ -48,6 +48,7 @@ The tab detects workflows by matching `.md` and `.lock.yml` files in
 remote to select the GitHub host, including GitHub Enterprise hosts. Search by
 name, ID, or path. Use **Refresh** to fetch new data; run snapshots are cached
 for one minute and merged PR counts for five minutes.
+Workflows are sorted by attributed merged PR count, highest first, then by name.
 
 Counts come from gh-aw markers in merged PR bodies in this repository, not bot
 authors or search results. Both current `gh-aw-workflow-id` and legacy combined
