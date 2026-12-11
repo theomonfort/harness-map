@@ -1,6 +1,8 @@
 *
 !.gitignore
 !README.md
+!architecture.mjs
+!architecture.test.mjs
 !extension.mjs
 !fusion.mjs
 !instructions.mjs
@@ -10,3 +12,6 @@
 !usage.mjs
 !workflows.mjs
 !workflows.test.mjs
+!.github/
+!.github/architecture/
+!.github/architecture/index.html

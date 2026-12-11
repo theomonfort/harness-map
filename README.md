@@ -32,6 +32,10 @@ installation is needed.
   a tile for usage, connections, and the source path. Use **Open in Editor**
   to open a Markdown file from the current checkout in a separate canvas.
   Other files show their path without an inline preview.
+- **Repository architecture:** If the mapped checkout has
+  `.github/architecture/index.html`, an **Architecture** button opens it in a
+  separate, read-only canvas in one click. It is a visual document for people,
+  kept separate from agent instructions and usage tracking.
 - **Copilot Fusion:** See this session's routing decisions and live progress
   when the runtime reports them.
 - **Agentic Workflows:** See workflows defined on the repository's default
@@ -40,6 +44,21 @@ installation is needed.
   source from the current checkout in Editor, or use **View on GitHub** for the
   default-branch version. This tab requires an installed, authenticated `gh`
   CLI with repository and Actions read access.
+
+## Architecture guide convention
+
+Put a repository's human-focused architecture guide at
+`.github/architecture/index.html`. Harness Map detects this exact path in any
+mapped repository. This repository includes a guide you can use as an example.
+Keep the page self-contained with inline CSS, inline SVG and, if needed, data
+images or fonts. It also opens directly in a browser without Harness Map.
+
+The architecture canvas renders repository HTML inside a sandbox. Scripts,
+forms, external resources and access to the extension's endpoints are blocked.
+It serves only the guide, not arbitrary repository files, and rejects symlinks
+that point outside the checkout. Reload the architecture canvas to read saved
+changes. If the file is added while Harness Map is open, use its `refresh` action
+to discover it.
 
 ## Agentic Workflows details
 

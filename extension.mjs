@@ -13,6 +13,7 @@ import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
 import { createWorkflowService, workflowDefinition } from "./workflows.mjs";
+import { architectureDocument, startArchitectureServer } from "./architecture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SESSION_NODE = "session:session";
@@ -319,6 +320,9 @@ function onEvent(event) {
             touchInstruction(found.id, callerOf(event), found.label ? ["instruction", found.label, { source: "repo", description: found.description }] : undefined);
             break;
         }
+        // Idle events aren't persisted, so turn_end is the only end marker a replay can see.
+        // The next round's turn_start or tool call sets this again within the same turn.
+        case "assistant.turn_end":
         case "assistant.idle":
         case "session.idle":
             if (event.agentId) break;
@@ -452,8 +456,16 @@ function buildState(repoPath) {
             known.add(id);
         }
     }
+    let architecture = null, architectureError = null;
+    try {
+        architecture = architectureDocument(scan.repo.root);
+    } catch (error) {
+        architectureError = error.message;
+    }
     return {
         ...scan,
+        architecture,
+        architectureError,
         sessionId,
         fusionRevision: fusion.revision,
         live: isOwn
@@ -478,6 +490,7 @@ function buildState(repoPath) {
 // ---- per-instance loopback servers with SSE --------------------------------------
 
 const servers = new Map(); // instanceId -> { server, url, repoPath, clients:Set }
+const architectureServers = new Map();
 
 function relativeInside(root, path) {
     const rel = relative(root, path);
@@ -679,6 +692,35 @@ async function startServer(entry) {
             });
             return;
         }
+        if (url.pathname === "/open-architecture" && req.method === "POST") {
+            const host = `127.0.0.1:${req.socket.localPort}`;
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            if (req.headers.host !== host || req.headers.origin !== `http://${host}`) {
+                res.writeHead(403);
+                res.end("Open architecture from the Harness Map canvas.");
+                return;
+            }
+            const repo = resolveRepo(entry.repoPath || sessionCwd);
+            if (url.searchParams.get("root") !== repo.root) {
+                res.writeHead(409);
+                res.end("The repository changed. Refresh Harness Map and try again.");
+                return;
+            }
+            const instanceId = `hm-architecture-${createHash("sha256").update(repo.root).digest("hex").slice(0, 16)}`;
+            entry.session.rpc.canvas.open({
+                extensionId: entry.extensionId,
+                canvasId: "repo-architecture",
+                instanceId,
+                input: { repoPath: repo.root },
+            }).then(() => {
+                res.writeHead(204);
+                res.end();
+            }).catch((error) => {
+                res.writeHead(500);
+                res.end(`Could not open repository architecture: ${error.message}`);
+            });
+            return;
+        }
         if (url.pathname === "/refresh" && req.method === "POST") {
             broadcastAll();
             res.end("ok");
@@ -704,6 +746,8 @@ function summarize(state) {
     for (const n of state.nodes) (byKind[n.kind] ||= []).push(`${n.label} [${n.source}${n.plugin ? `:${n.plugin}` : ""}]`);
     return {
         repo: state.repo,
+        architecture: state.architecture,
+        architectureError: state.architectureError,
         tracking: state.live.tracking,
         counts: Object.fromEntries(Object.entries(byKind).map(([k, v]) => [k, v.length])),
         nodes: byKind,
@@ -763,13 +807,15 @@ const session = await joinSession({
                     const repoPath = ctx.input?.repoPath || undefined;
                     let entry = servers.get(ctx.instanceId);
                     if (!entry) {
-                        entry = { repoPath, clients: new Set() };
+                        entry = { repoPath, clients: new Set(), session: ctx.session, extensionId: ctx.extensionId };
                         await startServer(entry);
                         servers.set(ctx.instanceId, entry);
                     } else if (entry.repoPath !== repoPath) {
                         entry.repoPath = repoPath;
                         broadcastAll();
                     }
+                    entry.session = ctx.session;
+                    entry.extensionId = ctx.extensionId;
                     const repo = resolveRepo(repoPath || sessionCwd);
                     return { title: `Harness: ${repo.name}`, url: entry.url };
                 },
@@ -779,6 +825,41 @@ const session = await joinSession({
                     servers.delete(ctx.instanceId);
                     for (const res of entry.clients) res.end();
                     await new Promise((resolve) => entry.server.close(() => resolve()));
+                },
+            }),
+            createCanvas({
+                id: "repo-architecture",
+                displayName: "Repository architecture",
+                description: "Read a repository's human-focused HTML architecture guide.",
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        repoPath: { type: "string", description: "Local repository to read. Defaults to the session's repository." },
+                    },
+                    additionalProperties: false,
+                },
+                open: async (ctx) => {
+                    const repo = resolveRepo(ctx.input?.repoPath || sessionCwd);
+                    if (!architectureDocument(repo.root)) {
+                        throw new CanvasError("architecture_not_found", "This repository has no .github/architecture/index.html.");
+                    }
+                    let entry = architectureServers.get(ctx.instanceId);
+                    if (entry && entry.root !== repo.root) {
+                        architectureServers.delete(ctx.instanceId);
+                        await entry.close();
+                        entry = null;
+                    }
+                    if (!entry) {
+                        entry = await startArchitectureServer(repo.root);
+                        architectureServers.set(ctx.instanceId, entry);
+                    }
+                    return { title: `Architecture: ${repo.name}`, url: entry.url };
+                },
+                onClose: async (ctx) => {
+                    const entry = architectureServers.get(ctx.instanceId);
+                    if (!entry) return;
+                    architectureServers.delete(ctx.instanceId);
+                    await entry.close();
                 },
             }),
         ],
@@ -805,7 +886,7 @@ for (const e of priorEvents(sessionId, ["session.canvas.recorded", "user.message
 replaying = true;
 try {
     for (const event of priorEvents(sessionId, [
-        "user.message", "assistant.turn_start", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
+        "user.message", "assistant.turn_start", "assistant.turn_end", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
         "system.message", "system.notification", "tool.execution_start", "skill.invoked",
         "subagent.started", "subagent.completed", "subagent.failed", "subagent.selected", "subagent.deselected",
         ...FUSION_EVENTS,
