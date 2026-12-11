@@ -5,8 +5,8 @@ components Copilot was observed using.
 
 ## Install and open
 
-You'll need the GitHub Copilot app with canvas support and Git authentication
-with access to this private repository. No package installation is needed.
+You'll need the GitHub Copilot app with canvas support and Git. No package
+installation is needed.
 
 1. Clone the extension into your user extensions directory:
 
@@ -17,8 +17,8 @@ with access to this private repository. No package installation is needed.
    ```
 
    If you set `COPILOT_HOME`, use its `extensions` directory instead. If Harness
-   Map is already installed, see [Maintenance](#maintenance) rather than cloning
-   over it.
+   Map is already installed or managed by chezmoi, see
+   [Maintenance](#maintenance) rather than cloning over it.
 
 2. Restart your Copilot session or reload extensions.
 3. In a Copilot session for the repository you want to inspect, ask Copilot to
@@ -83,23 +83,16 @@ read.
 
 ## Maintenance
 
-The development checkout, installed extension, and chezmoi-managed files are
-independent copies. Review differences and preserve local edits before syncing
-changes between them; updates do not propagate automatically. Copy only the
-seven source files and leave the installed `artifacts` directory in place.
-Restart the Copilot session or reload extensions after updating the source.
-
-After updating the installed files, add them to chezmoi individually:
+For a Git install, run `git pull --ff-only` in the installed extension.
+If you use the chezmoi setup that tracks this repository's `main` as an
+external, refresh it with:
 
 ```sh
-chezmoi add --secrets=error \
-  "$HOME/.copilot/extensions/harness-map/extension.mjs" \
-  "$HOME/.copilot/extensions/harness-map/fusion.mjs" \
-  "$HOME/.copilot/extensions/harness-map/instructions.mjs" \
-  "$HOME/.copilot/extensions/harness-map/scan.mjs" \
-  "$HOME/.copilot/extensions/harness-map/ui.html" \
-  "$HOME/.copilot/extensions/harness-map/usage.mjs" \
-  "$HOME/.copilot/extensions/harness-map/workflows.mjs"
+chezmoi apply --refresh-externals=always "$HOME/.copilot/extensions/harness-map"
 ```
+
+There is no need to re-add the files to chezmoi. Both update methods leave the
+local `artifacts` directory in place. Restart the Copilot session or reload
+extensions after updating.
 
 Run the tests with `node --test`.
