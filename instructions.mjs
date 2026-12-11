@@ -1,7 +1,7 @@
 // Instruction tracking: works out which instruction files are in force or read.
 import { readFileSync, existsSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { COPILOT_HOME, nodeId, parseFrontmatter, scanHarness } from "./scan.mjs";
+import { COPILOT_HOME, isCopilotComponent, nodeId, parseFrontmatter, scanHarness } from "./scan.mjs";
 
 function globToRegExp(glob) {
     let re = "";
@@ -68,7 +68,7 @@ export function createInstructionTracker(repoRoot) {
                 path: n.path,
                 always: !!n.meta?.always,
                 globs: splitGlobs(n.meta?.applyTo).map(globToRegExp),
-                prints: fingerprints(n.path),
+                prints: isCopilotComponent(n) ? fingerprints(n.path) : [],
             }));
     }
     load();

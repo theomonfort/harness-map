@@ -5,6 +5,7 @@
 !fusion.mjs
 !instructions.mjs
 !scan.mjs
+!scan.test.mjs
 !ui.html
 !usage.mjs
 !workflows.mjs

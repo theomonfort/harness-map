@@ -1,7 +1,7 @@
 # Harness Map
 
-A Copilot canvas that shows how a repository customizes Copilot and which
-components were observed in use.
+A Copilot canvas that maps a repository's agent tooling and shows which
+components Copilot was observed using.
 
 ## Install and open
 
@@ -26,9 +26,12 @@ with access to this private repository. No package installation is needed.
 
 ## What it does
 
-- **Harness map:** Browse agents, instructions, skills, MCP servers, hooks, and
-  extensions. Select a tile to see observed usage, related components, and when
-  its source file was last modified, if applicable.
+- **Harness map:** Browse agents, instructions, skills, commands, MCP servers,
+  hooks, and extensions. Inventory includes configurations for Copilot,
+  Claude Code, Gemini CLI, Codex, Cursor, and Windsurf. Filter by tool or select
+  a tile for usage, connections, and the source path. Use **Open in Editor**
+  to open a Markdown file from the current checkout in a separate canvas.
+  Other files show their path without an inline preview.
 - **Copilot Fusion:** See this session's routing decisions and live progress
   when the runtime reports them.
 - **Agentic Workflows:** See workflows defined on the repository's default
@@ -55,7 +58,8 @@ rather than zero. The tab does not modify workflow runs, PRs, or repository file
 
 The extension starts before the canvas opens so it can observe session events.
 You can map another local repository with the canvas `repoPath` input, but live
-tracking applies only to the session's repository.
+tracking applies only to the Copilot session's repository. Discovery of other
+tools is static and does not track those tools' activity.
 
 Usage history is stored under
 `$COPILOT_HOME/extensions/harness-map/artifacts/usage/` (by default,
@@ -89,4 +93,4 @@ chezmoi add --secrets=error \
   "$HOME/.copilot/extensions/harness-map/workflows.mjs"
 ```
 
-Run the workflow data tests with `node --test workflows.test.mjs`.
+Run the tests with `node --test`.

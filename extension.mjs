@@ -3,11 +3,12 @@
 // instructions, hooks, extensions) and highlights what this session is using.
 
 import { createServer } from "node:http";
-import { readFileSync, statSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { join, dirname, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { scanHarness, resolveRepo, nodeId, extensionNodeId, norm } from "./scan.mjs";
+import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, norm } from "./scan.mjs";
 import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
@@ -99,7 +100,7 @@ function loadExtensionMap() {
     knownExtensions.clear();
     runtimeExtensionOwners.clear();
     for (const n of scanFor(sessionCwd).nodes) {
-        if (n.kind !== "extension") continue;
+        if (n.kind !== "extension" || !isCopilotComponent(n)) continue;
         knownExtensions.set(n.id, n.source);
         const key = `${n.source}:${norm(n.name)}`;
         addOwner(runtimeExtensionOwners, key, n.id);
@@ -388,7 +389,7 @@ function onEvent(event) {
             break;
         }
         case "skill.invoked": {
-            const src = { project: "repo", inherited: "repo", "personal-copilot": "user", "personal-agents": "user", plugin: "plugin", builtin: "builtin" }[d.source] || "runtime";
+            const src = { project: "repo", inherited: "repo", "personal-copilot": "user", "personal-agents": "user", "personal-claude": "user", plugin: "plugin", builtin: "builtin" }[d.source] || "runtime";
             touch(nodeId("skill", d.name), callerOf(event), ["skill", d.name, { source: src, plugin: d.pluginName, description: d.description }]);
             break;
         }
@@ -440,8 +441,9 @@ function buildState(repoPath) {
     const historyKey = `${scan.repo.key}|${isOwn ? sessionId : ""}`;
     if (!historyCache.has(historyKey)) historyCache.set(historyKey, loadHistory(scan.repo, isOwn ? sessionId : null));
     const history = historyCache.get(historyKey);
-    migrateExtensionUsage(history, scan.nodes.filter((n) => n.kind === "extension").map((n) => n.id));
-    if (isOwn && usage) migrateExtensionUsage(usage, scan.nodes.filter((n) => n.kind === "extension").map((n) => n.id));
+    const extensionIds = scan.nodes.filter((n) => n.kind === "extension" && isCopilotComponent(n)).map((n) => n.id);
+    migrateExtensionUsage(history, extensionIds);
+    if (isOwn && usage) migrateExtensionUsage(usage, extensionIds);
     const known = new Set(scan.nodes.map((n) => n.id));
     const extras = { ...history.extraNodes, ...(isOwn && usage ? usage.extraNodes : {}) };
     for (const [id, n] of Object.entries(extras)) {
@@ -477,6 +479,30 @@ function buildState(repoPath) {
 
 const servers = new Map(); // instanceId -> { server, url, repoPath, clients:Set }
 
+function relativeInside(root, path) {
+    const rel = relative(root, path);
+    return rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : null;
+}
+
+function editorPathFor(repo, node) {
+    if (repo.root !== ownRepo.root || !node?.path || !/\.md$/i.test(node.path)) return null;
+    return relativeInside(ownRepo.root, node.path)?.split(sep).join("/") ?? null;
+}
+
+async function openEditor(node, path) {
+    const canonicalFile = realpathSync(node.path);
+    if (!relativeInside(realpathSync(ownRepo.root), canonicalFile) || !statSync(canonicalFile).isFile()) {
+        return false;
+    }
+    const instanceId = `hm-file-${createHash("sha256").update(node.path).digest("hex").slice(0, 16)}`;
+    await session.rpc.canvas.open({
+        canvasId: "editor",
+        instanceId,
+        input: { scope: "repo", path, createIfMissing: false, title: node.label },
+    });
+    return true;
+}
+
 function send(res, state) {
     res.write(`data: ${JSON.stringify(state)}\n\n`);
 }
@@ -509,6 +535,11 @@ async function startServer(entry) {
     }
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://127.0.0.1");
+        if (["/events", "/state"].includes(url.pathname) && req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
+            res.writeHead(403);
+            res.end();
+            return;
+        }
         if (["/workflows", "/workflow-prs"].includes(url.pathname) && req.method === "GET") {
             if (req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
                 res.writeHead(403);
@@ -569,44 +600,45 @@ async function startServer(entry) {
             }
             try {
                 const id = url.searchParams.get("id");
-                const node = scanFor(entry.repoPath).nodes.find((item) => item.id === id);
+                const { repo, nodes } = scanFor(entry.repoPath);
+                const node = nodes.find((item) => item.id === id);
                 const stat = node?.path ? statSync(node.path) : null;
                 const file = stat?.isFile();
                 res.writeHead(file ? 200 : 204, {
                     "Content-Type": "application/json",
                     "Cache-Control": "no-store",
                 });
-                res.end(file ? JSON.stringify({ modifiedAt: stat.mtime.toISOString() }) : undefined);
+                res.end(file ? JSON.stringify({ modifiedAt: stat.mtime.toISOString(), canOpenInEditor: !!editorPathFor(repo, node) }) : undefined);
             } catch (error) {
                 res.writeHead(error.code === "ENOENT" ? 404 : 500);
                 res.end("File modification date could not be read.");
             }
             return;
         }
-        if (url.pathname === "/markdown" && req.method === "GET") {
-            const id = url.searchParams.get("id");
-            const node = id && buildState(entry.repoPath).nodes.find((item) => item.id === id);
-            if (!node?.path || !/\.md$/i.test(node.path)) {
-                res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-                res.end("Markdown file not found in the current inventory.");
+        if (url.pathname === "/open-file" && req.method === "POST") {
+            const host = `127.0.0.1:${req.socket.localPort}`;
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            if (req.headers.host !== host || req.headers.origin !== `http://${host}`) {
+                res.writeHead(403);
+                res.end("Open files from the Harness Map canvas.");
                 return;
             }
-            try {
-                if (statSync(node.path).size > 256 * 1024) {
-                    res.writeHead(413, { "Content-Type": "text/plain; charset=utf-8" });
-                    res.end("Markdown file is too large to preview.");
-                    return;
-                }
-                res.writeHead(200, {
-                    "Content-Type": "text/plain; charset=utf-8",
-                    "Cache-Control": "no-store",
-                    "X-Content-Type-Options": "nosniff",
-                });
-                res.end(readFileSync(node.path, "utf8"));
-            } catch {
-                res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-                res.end("Markdown file could not be read.");
+            const id = url.searchParams.get("id");
+            const { repo, nodes } = scanFor(entry.repoPath);
+            const node = nodes.find((item) => item.id === id);
+            const path = editorPathFor(repo, node);
+            if (!path) {
+                res.writeHead(404);
+                res.end("No Markdown file in this checkout can be opened for that component.");
+                return;
             }
+            openEditor(node, path).then((opened) => {
+                res.writeHead(opened ? 204 : 403);
+                res.end(opened ? undefined : "Only files inside this checkout can be opened.");
+            }).catch((error) => {
+                res.writeHead(error.code === "ENOENT" ? 404 : 500);
+                res.end(`Could not open the file in Editor: ${error.message}`);
+            });
             return;
         }
         if (url.pathname === "/refresh" && req.method === "POST") {
@@ -661,7 +693,7 @@ const session = await joinSession({
             createCanvas({
                 id: "harness-map",
                 displayName: "Harness Map",
-                description: "Map a repo's Copilot harness, follow live usage, inspect Fusion routes, and view Agentic Workflows.",
+                description: "Map a repo's agent harnesses, follow Copilot usage and Fusion routes, and view Agentic Workflows.",
                 inputSchema: {
                     type: "object",
                     properties: {

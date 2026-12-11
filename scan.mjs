@@ -1,9 +1,10 @@
-// Static discovery of a repository's Copilot harness: agents, skills, MCP
-// servers, instructions, hooks and extensions from the repo, the user's
-// ~/.copilot config, installed plugins, and the CLI built-ins.
+// Static discovery of a repository's agent harness: agents, skills, commands,
+// MCP servers, instructions, hooks and extensions from the repo, the user's
+// ~/.copilot config, installed plugins, the CLI built-ins, and other agent
+// tools (Claude Code, Gemini CLI, Codex, Cursor, Windsurf).
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,6 +33,18 @@ export function nodeId(kind, name) {
     return `${kind}:${norm(name)}`;
 }
 
+function includesCopilot(harnesses) {
+    return !harnesses?.length || harnesses.includes("copilot") || harnesses.includes("shared");
+}
+
+export function isCopilotComponent(node) {
+    return includesCopilot(node.meta?.harness);
+}
+
+function harnessNodeId(kind, name, harness) {
+    return includesCopilot(harness) ? nodeId(kind, name) : `harness:${harness[0]}:${nodeId(kind, name)}`;
+}
+
 export function extensionNodeId(source, name, plugin = "") {
     const scope = norm(source);
     return scope === "plugin" && plugin
@@ -47,9 +60,9 @@ function safeRead(path) {
     }
 }
 
-function listDir(path) {
+function listDir(path, options) {
     try {
-        return readdirSync(path);
+        return readdirSync(path, options);
     } catch {
         return [];
     }
@@ -160,46 +173,58 @@ class Graph {
     }
 }
 
-function scanAgentsDir(graph, dir, source, plugin) {
+function scanAgentsDir(graph, dir, source, plugin, harness = "copilot") {
     for (const file of listDir(dir)) {
         if (!file.endsWith(".md")) continue;
         const path = join(dir, file);
         const fm = parseFrontmatter(safeRead(path));
         const name = fm.name || file.replace(/\.agent\.md$|\.md$/, "");
         const node = graph.add("agent", name, {
+            id: harnessNodeId("agent", name, [harness]),
             source,
             plugin,
             path,
             description: fm.description,
             label: fm.name || name,
-            meta: { model: fm.model, tools: Array.isArray(fm.tools) ? fm.tools : [], body: fm.body },
+            meta: { model: fm.model, tools: Array.isArray(fm.tools) ? fm.tools : [], body: fm.body, harness: [harness] },
         });
         node.meta.custom = true;
     }
 }
 
-function scanSkillsDir(graph, dir, source, plugin) {
+function scanSkillsDir(graph, dir, source, plugin, harness = "copilot") {
+    const harnesses = [harness].flat();
     for (const entry of listDir(dir)) {
         const path = join(dir, entry, "SKILL.md");
         const text = safeRead(path);
         if (text == null) continue;
         const fm = parseFrontmatter(text);
-        graph.add("skill", fm.name || entry, { source, plugin, path, description: fm.description });
+        const name = fm.name || entry;
+        graph.add("skill", name, { id: harnessNodeId("skill", name, harnesses), source, plugin, path, description: fm.description, meta: { harness: harnesses } });
     }
 }
 
-function scanMcpFile(graph, path, source, plugin) {
+function scanMcpFile(graph, path, source, plugin, harness = "copilot") {
     const json = parseJsonc(safeRead(path));
     if (!json || typeof json !== "object") return;
-    const servers = json.mcpServers || json.servers || (json.mcp && json.mcp.servers) || {};
+    addMcpServers(graph, json.mcpServers || json.servers || (json.mcp && json.mcp.servers) || {}, path, source, plugin, harness);
+}
+
+function addMcpServers(graph, servers, path, source, plugin, harness) {
+    if (!servers || typeof servers !== "object" || Array.isArray(servers)) return;
     for (const [name, cfg] of Object.entries(servers)) {
-        const transport = cfg?.type || (cfg?.command ? "stdio" : cfg?.url ? "http" : "");
+        if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
+        const command = typeof cfg.command === "string" ? cfg.command : "";
+        const url = typeof cfg.url === "string" ? cfg.url : "";
+        const transport = (typeof cfg.type === "string" && cfg.type) || (command ? "stdio" : url ? "http" : "");
+        const args = Array.isArray(cfg.args) ? cfg.args.filter((a) => typeof a === "string" && !a.startsWith("/")).slice(0, 3) : [];
         graph.add("mcp", name, {
+            id: harnessNodeId("mcp", name, [harness]),
             source,
             plugin,
             path,
-            description: cfg?.command ? `${cfg.command} ${(cfg.args || []).filter((a) => !String(a).startsWith("/")).slice(0, 3).join(" ")}` : cfg?.url || "",
-            meta: { transport },
+            description: harness === "copilot" || harness === "shared" ? (command ? [command, ...args].join(" ") : url) : transport,
+            meta: { transport, harness: [harness] },
         });
     }
 }
@@ -298,12 +323,12 @@ function scanExtensionsDir(graph, dir, source, plugin) {
             source,
             plugin,
             path: base,
-            meta: { canvases: [...canvases], tools: [...tools] },
+            meta: { canvases: [...canvases], tools: [...tools], harness: ["copilot"] },
         });
     }
 }
 
-function scanHooksDir(graph, dir, source) {
+function scanHooksDir(graph, dir, source, harness = "copilot") {
     for (const file of listDir(dir)) {
         if (!file.endsWith(".json")) continue;
         const path = join(dir, file);
@@ -313,6 +338,7 @@ function scanHooksDir(graph, dir, source) {
             source,
             path,
             description: events.length ? events.join(", ") : "hook config",
+            meta: { harness: [harness] },
         });
     }
 }
@@ -335,10 +361,176 @@ function scanPlugins(graph) {
     }
 }
 
+// Hooks declared inline in a settings file (Claude Code, Gemini CLI).
+function scanSettingsHooks(graph, path, source, harness, label) {
+    const json = parseJsonc(safeRead(path));
+    const events = json?.hooks && typeof json.hooks === "object" ? Object.keys(json.hooks) : [];
+    if (!events.length) return;
+    graph.add("hook", `${harness}-${source}-${basename(path)}`, { source, path, label, description: events.join(", "), meta: { harness: [harness] } });
+}
+
+// Slash commands: Claude/Cursor use Markdown, Gemini uses TOML. Nested dirs become namespaces.
+function scanCommandsDir(graph, dir, source, harness, prefix = "") {
+    for (const entry of listDir(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+            scanCommandsDir(graph, path, source, harness, `${prefix}${entry.name}:`);
+            continue;
+        }
+        if (!entry.isFile()) continue;
+        const m = entry.name.match(/^(.+)\.(md|toml)$/);
+        if (!m) continue;
+        const text = safeRead(path) || "";
+        const description = m[2] === "toml"
+            ? (text.match(/^\s*description\s*=\s*["']([^"'\n]*)["']/m) || [])[1]
+            : parseFrontmatter(text).description;
+        const name = `${prefix}${m[1]}`;
+        graph.add("command", `${harness}-${source}-${name}`, { source, path, label: `/${name}`, description: description || "Slash command", meta: { harness: [harness] } });
+    }
+}
+
+// Rule files (Cursor .mdc, Windsurf .md) with optional globs / alwaysApply frontmatter.
+function scanRulesDir(graph, dir, source, harness) {
+    for (const file of listDir(dir)) {
+        if (!/\.(mdc|md)$/.test(file)) continue;
+        const path = join(dir, file);
+        const fm = parseFrontmatter(safeRead(path));
+        const globs = Array.isArray(fm.globs) ? fm.globs.join(",") : fm.globs || "";
+        const always = fm.alwaysApply === "true" || fm.trigger === "always_on";
+        graph.add("instruction", `${harness}-${source}-${file}`, {
+            source,
+            path,
+            label: file.replace(/\.(mdc|md)$/, ""),
+            description: always ? "Always applied" : globs ? `globs: ${globs}` : fm.description || "Rule",
+            meta: { harness: [harness] },
+        });
+    }
+}
+
+function addInstructionFile(graph, path, source, label, harness, description) {
+    if (!existsSync(path)) return;
+    const harnesses = [harness].flat();
+    const name = source === "repo" && includesCopilot(harnesses) ? `repo-${label}` : `${source}-${harnesses[0]}-${label}`;
+    graph.add("instruction", name, { source, path, label, description, meta: { harness: harnesses } });
+}
+
+// Codex keeps MCP servers in TOML: [mcp_servers.<name>] with command/url keys.
+function scanCodexToml(graph, path, source) {
+    const text = safeRead(path);
+    if (!text) return;
+    const servers = Object.create(null);
+    let current = null;
+    for (const line of text.split(/\r?\n/)) {
+        const header = line.match(/^\s*\[mcp_servers\.(?:"([^"]+)"|([^\]\s.]+))\]\s*$/);
+        if (header) {
+            current = servers[header[1] || header[2]] = {};
+            continue;
+        }
+        if (/^\s*\[/.test(line)) {
+            current = null;
+            continue;
+        }
+        const kv = current && line.match(/^\s*(command|url|type)\s*=\s*["']([^"']*)["']/);
+        if (kv) current[kv[1]] = kv[2];
+    }
+    addMcpServers(graph, servers, path, source, undefined, "codex");
+}
+
+// Nested CLAUDE.md / GEMINI.md / AGENTS.md below the repo root (tracked files only).
+function nestedInstructionFiles(root) {
+    return git(root, ["ls-files", "-z", "--", "*/CLAUDE.md", "*/GEMINI.md", "*/AGENTS.md", "*/CLAUDE.local.md"])
+        .split("\0").filter(Boolean).slice(0, 60);
+}
+
+const HARNESS_BY_FILE = { "CLAUDE.md": ["claude", "copilot"], "CLAUDE.local.md": ["claude"], "GEMINI.md": ["gemini"], "AGENTS.md": ["shared"] };
+
+function scanOtherHarnesses(graph, R) {
+    const H = homedir();
+
+    // Claude Code
+    addInstructionFile(graph, join(R, "CLAUDE.local.md"), "repo", "CLAUDE.local.md", "claude", "Claude Code, personal project memory");
+    addInstructionFile(graph, join(R, ".claude", "CLAUDE.md"), "repo", ".claude/CLAUDE.md", ["claude", "copilot"], "Claude Code project memory");
+    scanAgentsDir(graph, join(R, ".claude", "agents"), "repo", undefined, "claude");
+    scanCommandsDir(graph, join(R, ".claude", "commands"), "repo", "claude");
+    for (const f of ["settings.json", "settings.local.json"]) scanSettingsHooks(graph, join(R, ".claude", f), "repo", "claude", `.claude/${f}`);
+    addInstructionFile(graph, join(H, ".claude", "CLAUDE.md"), "user", "~/.claude/CLAUDE.md", "claude", "Claude Code user memory");
+    scanAgentsDir(graph, join(H, ".claude", "agents"), "user", undefined, "claude");
+    scanSkillsDir(graph, join(H, ".claude", "skills"), "user", undefined, ["claude", "copilot"]);
+    scanCommandsDir(graph, join(H, ".claude", "commands"), "user", "claude");
+    scanSettingsHooks(graph, join(H, ".claude", "settings.json"), "user", "claude", "~/.claude/settings.json");
+    const claudeJson = parseJsonc(safeRead(join(H, ".claude.json")));
+    if (claudeJson) {
+        addMcpServers(graph, claudeJson.mcpServers, join(H, ".claude.json"), "user", undefined, "claude");
+        addMcpServers(graph, claudeJson.projects?.[R]?.mcpServers, join(H, ".claude.json"), "user", undefined, "claude");
+    }
+
+    // Gemini CLI
+    for (const [base, source, prefix] of [[R, "repo", ""], [H, "user", "~/"]]) {
+        const dir = join(base, ".gemini");
+        const settingsPath = join(dir, "settings.json");
+        const settings = parseJsonc(safeRead(settingsPath));
+        if (settings) {
+            addMcpServers(graph, settings.mcpServers, settingsPath, source, undefined, "gemini");
+            const names = [settings.context?.fileName ?? settings.contextFileName ?? []].flat();
+            for (const name of names) {
+                if (typeof name !== "string" || !name || isAbsolute(name) || name.split(/[\\/]/).includes("..")) continue;
+                const path = join(source === "repo" ? R : dir, name);
+                if (path === (source === "repo" ? join(R, "GEMINI.md") : join(dir, "GEMINI.md"))) continue;
+                addInstructionFile(graph, path, source, `${prefix}${source === "repo" ? "" : ".gemini/"}${name}`, "gemini", "Gemini CLI context (settings)");
+            }
+        }
+        scanSettingsHooks(graph, settingsPath, source, "gemini", `${prefix}.gemini/settings.json`);
+        if (source === "user") addInstructionFile(graph, join(dir, "GEMINI.md"), "user", "~/.gemini/GEMINI.md", "gemini", "Gemini CLI user context");
+        scanCommandsDir(graph, join(dir, "commands"), source, "gemini");
+        for (const ext of listDir(join(dir, "extensions"))) {
+            const manifestPath = join(dir, "extensions", ext, "gemini-extension.json");
+            const manifest = parseJsonc(safeRead(manifestPath));
+            if (!manifest) continue;
+            graph.add("extension", manifest.name || ext, {
+                id: `harness:gemini:${extensionNodeId(source, manifest.name || ext)}`,
+                source,
+                path: join(dir, "extensions", ext),
+                description: manifest.description || "Gemini CLI extension",
+                meta: { canvases: [], tools: [], harness: ["gemini"] },
+            });
+            addMcpServers(graph, manifest.mcpServers, manifestPath, source, manifest.name || ext, "gemini");
+        }
+    }
+
+    // OpenAI Codex
+    addInstructionFile(graph, join(H, ".codex", "AGENTS.md"), "user", "~/.codex/AGENTS.md", "codex", "Codex user instructions");
+    scanCodexToml(graph, join(H, ".codex", "config.toml"), "user");
+    scanCodexToml(graph, join(R, ".codex", "config.toml"), "repo");
+
+    // Cursor
+    addInstructionFile(graph, join(R, ".cursorrules"), "repo", ".cursorrules", "cursor", "Cursor legacy rules");
+    scanRulesDir(graph, join(R, ".cursor", "rules"), "repo", "cursor");
+    scanCommandsDir(graph, join(R, ".cursor", "commands"), "repo", "cursor");
+    scanMcpFile(graph, join(R, ".cursor", "mcp.json"), "repo", undefined, "cursor");
+    scanMcpFile(graph, join(H, ".cursor", "mcp.json"), "user", undefined, "cursor");
+
+    // Windsurf
+    addInstructionFile(graph, join(R, ".windsurfrules"), "repo", ".windsurfrules", "windsurf", "Windsurf legacy rules");
+    scanRulesDir(graph, join(R, ".windsurf", "rules"), "repo", "windsurf");
+    scanMcpFile(graph, join(H, ".codeium", "windsurf", "mcp_config.json"), "user", undefined, "windsurf");
+
+    // Nested memory files
+    const knownPaths = new Set([...graph.nodes.values()].filter((n) => n.kind === "instruction").map((n) => n.path));
+    for (const rel of nestedInstructionFiles(R)) {
+        const file = basename(rel);
+        const path = join(R, rel);
+        if (knownPaths.has(path)) continue;
+        addInstructionFile(graph, path, "repo", rel, HARNESS_BY_FILE[file], "Directory-scoped instructions");
+    }
+}
+
 function addStaticEdges(graph) {
     const agents = [...graph.nodes.values()].filter((n) => n.kind === "agent" && n.meta.custom);
-    const skills = [...graph.nodes.values()].filter((n) => n.kind === "skill");
+    const skills = [...graph.nodes.values()].filter((n) => n.kind === "skill" && isCopilotComponent(n));
     for (const agent of agents) {
+        const body = agent.meta.body || "";
+        delete agent.meta.body;
+        if (!isCopilotComponent(agent)) continue;
         for (const tool of agent.meta.tools || []) {
             let server = String(tool).split("/")[0];
             if (!String(tool).includes("/") || !server) continue;
@@ -349,16 +541,14 @@ function addStaticEdges(graph) {
             }
             graph.edge(agent.id, target, "tools");
         }
-        const body = agent.meta.body || "";
         for (const other of agents) {
-            if (other === agent || other.label.length < 4 || other.source !== agent.source) continue;
+            if (other === agent || other.label.length < 4 || other.source !== agent.source || !isCopilotComponent(other)) continue;
             if (new RegExp(`\\b${escapeRe(other.label)}\\b`).test(body)) graph.edge(agent.id, other.id, "mention");
         }
         for (const skill of skills) {
             if (!skill.name.includes("-") && skill.name.length < 8) continue;
             if (new RegExp(`(^|[^\\w-])${escapeRe(skill.name)}([^\\w-]|$)`, "i").test(body)) graph.edge(agent.id, skill.id, "mention");
         }
-        delete agent.meta.body;
     }
 }
 
@@ -374,13 +564,13 @@ export function scanHarness(cwd) {
     graph.add("session", "session", { source: "builtin", label: "Session", description: "Main agent (you + Copilot)" });
 
     // Instructions (repo first so it wins on name clashes).
-    for (const [rel, label] of [
-        [".github/copilot-instructions.md", "copilot-instructions.md"],
-        ["AGENTS.md", "AGENTS.md"],
-        ["CLAUDE.md", "CLAUDE.md"],
-        ["GEMINI.md", "GEMINI.md"],
+    for (const [rel, label, harness] of [
+        [".github/copilot-instructions.md", "copilot-instructions.md", "copilot"],
+        ["AGENTS.md", "AGENTS.md", "shared"],
+        ["CLAUDE.md", "CLAUDE.md", ["claude", "copilot"]],
+        ["GEMINI.md", "GEMINI.md", ["gemini", "copilot"]],
     ]) {
-        if (existsSync(join(R, rel))) graph.add("instruction", `repo-${label}`, { source: "repo", path: join(R, rel), label, description: "Always loaded", meta: { always: true } });
+        if (existsSync(join(R, rel))) graph.add("instruction", `repo-${label}`, { source: "repo", path: join(R, rel), label, description: "Always loaded", meta: { always: true, harness: [].concat(harness) } });
     }
     const instrDir = join(R, ".github", "instructions");
     for (const file of listDir(instrDir)) {
@@ -391,7 +581,7 @@ export function scanHarness(cwd) {
             path: join(instrDir, file),
             label: file.replace(/\.instructions\.md$/, ""),
             description: fm.applyTo ? `applyTo: ${fm.applyTo}` : fm.description || "Path-scoped",
-            meta: { applyTo: fm.applyTo || "" },
+            meta: { applyTo: fm.applyTo || "", harness: ["copilot"] },
         });
     }
     if (existsSync(join(COPILOT_HOME, "copilot-instructions.md"))) {
@@ -400,29 +590,30 @@ export function scanHarness(cwd) {
             path: join(COPILOT_HOME, "copilot-instructions.md"),
             label: "copilot-instructions.md",
             description: "Personal, always loaded",
-            meta: { always: true },
+            meta: { always: true, harness: ["copilot"] },
         });
     }
 
     // Repo
     scanAgentsDir(graph, join(R, ".github", "agents"), "repo");
-    for (const d of [".github/skills", ".claude/skills", ".agents/skills"]) scanSkillsDir(graph, join(R, d), "repo");
-    for (const f of [".mcp.json", ".github/mcp.json", ".vscode/mcp.json", ".copilot/mcp.json"]) scanMcpFile(graph, join(R, f), "repo");
+    for (const [d, h] of [[".github/skills", "copilot"], [".claude/skills", ["claude", "copilot"]], [".agents/skills", "shared"]]) scanSkillsDir(graph, join(R, d), "repo", undefined, h);
+    for (const [f, h] of [[".mcp.json", "shared"], [".github/mcp.json", "copilot"], [".vscode/mcp.json", "copilot"], [".copilot/mcp.json", "copilot"]]) scanMcpFile(graph, join(R, f), "repo", undefined, h);
     scanHooksDir(graph, join(R, ".github", "hooks"), "repo");
     scanExtensionsDir(graph, join(R, ".github", "extensions"), "repo");
 
     // User
     scanAgentsDir(graph, join(COPILOT_HOME, "agents"), "user");
     scanSkillsDir(graph, join(COPILOT_HOME, "skills"), "user");
-    scanSkillsDir(graph, join(homedir(), ".agents", "skills"), "user");
+    scanSkillsDir(graph, join(homedir(), ".agents", "skills"), "user", undefined, "shared");
     scanMcpFile(graph, join(COPILOT_HOME, "mcp-config.json"), "user");
     scanHooksDir(graph, join(COPILOT_HOME, "hooks"), "user");
     scanExtensionsDir(graph, join(COPILOT_HOME, "extensions"), "user");
 
     scanPlugins(graph);
+    scanOtherHarnesses(graph, R);
 
-    for (const [name, description] of BUILTIN_AGENTS) graph.add("agent", name, { source: "builtin", description });
-    for (const [name, description] of BUILTIN_MCP) graph.add("mcp", name, { source: "builtin", description });
+    for (const [name, description] of BUILTIN_AGENTS) graph.add("agent", name, { source: "builtin", description, meta: { harness: ["copilot"] } });
+    for (const [name, description] of BUILTIN_MCP) graph.add("mcp", name, { source: "builtin", description, meta: { harness: ["copilot"] } });
 
     addStaticEdges(graph);
 

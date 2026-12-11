@@ -48,6 +48,7 @@ h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 650; overflow: hidde
 .legend .context { background: transparent; border: 1px solid var(--muted); }
 .legend .earlier { background: var(--purple); }
 #sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.source-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
 .source-filter { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); padding: 3px 8px; font-size: 11px; }
 .source-filter[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
 main { padding: 8px 12px 12px; }
@@ -107,10 +108,10 @@ main { padding: 8px 12px 12px; }
 .caller-chip.earlier { background: var(--bg); border-color: var(--border); }
 .actor-grid .tile { min-height: 42px; }
 .tile[aria-pressed="true"] { outline: 2px solid var(--blue); outline-offset: 2px; }
-.tile.related:not(.s-run):not(.s-turn) { border-color: var(--blue); }
-.tile.related-uncertain:not(.s-run):not(.s-turn) { border-color: var(--muted); border-style: dashed; }
+.tile.related:not(.s-run):not(.s-turn) { --hl: var(--hl-color, var(--blue)); border-color: var(--hl); box-shadow: 0 0 0 2px var(--hl), 0 2px 10px color-mix(in srgb, var(--hl) 35%, transparent); background: color-mix(in srgb, var(--hl) 12%, var(--bg)); }
+.tile.related-uncertain:not(.s-run):not(.s-turn) { border-style: dashed; box-shadow: 0 0 0 1px var(--hl); background: color-mix(in srgb, var(--hl) 6%, var(--bg)); }
 .tile.unrelated:not(.s-run):not(.s-turn) .tile-name { color: var(--muted); font-weight: 500; }
-.tile.unrelated:not(.s-run):not(.s-turn) { background: var(--wash); }
+.tile.unrelated:not(.s-run):not(.s-turn) { background: var(--wash); opacity: .6; }
 .connection-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; margin: 0 0 5px; color: var(--muted); font-size: 11px; }
 .connection-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-bar button { background: transparent; border: 0; color: var(--blue); padding: 4px 0 4px 8px; font-size: 11px; flex-shrink: 0; }
@@ -124,9 +125,9 @@ main { padding: 8px 12px 12px; }
 .file-date { margin: 7px 0 10px; padding: 7px 9px; border-left: 3px solid var(--blue); border-radius: 0 5px 5px 0; background: var(--blue-wash); color: var(--fg); font-size: 12px; font-weight: 650; }
 #detail p { font-size: 11px; }
 #detail code { display: block; overflow-wrap: anywhere; font: 10px/1.5 var(--font-mono, ui-monospace, monospace); color: var(--muted); }
-.markdown-preview { margin: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.markdown-preview summary { padding: 8px 0; color: var(--blue); cursor: pointer; font-size: 11px; font-weight: 600; }
-.markdown-content { max-height: 45vh; overflow: auto; margin: 0 0 10px; padding: 9px; border-radius: 5px; background: var(--wash); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--font-mono, ui-monospace, monospace); }
+.open-file { margin: 8px 0 0; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--blue); padding: 4px 8px; font-size: 11px; font-weight: 600; }
+.open-file[aria-disabled="true"] { opacity: .6; cursor: progress; }
+.open-file-status { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .relations h3 { margin: 14px 0 5px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
 .relation { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; width: 100%; border: 0; border-top: 1px solid var(--border); background: transparent; font-size: 11px; text-align: left; }
 .relation span { min-width: 0; overflow-wrap: anywhere; }
@@ -306,15 +307,18 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 <script>
 const SOURCE_ORDER = ["repo", "user", "plugin", "builtin", "runtime", "missing"];
 const SOURCE_TAG = { repo: "Repo", user: "Local", plugin: "Plugin", builtin: "Built-in", runtime: "Runtime", missing: "Missing" };
-const KIND_LABEL = { session: "Session", agent: "Agent", skill: "Skill", mcp: "MCP server", instruction: "Instructions", hook: "Hook", extension: "Extension" };
+const KIND_LABEL = { session: "Session", agent: "Agent", skill: "Skill", command: "Command", mcp: "MCP server", instruction: "Instructions", hook: "Hook", extension: "Extension" };
+const HARNESS_TAG = { copilot: "Copilot", shared: "Shared", claude: "Claude", gemini: "Gemini", codex: "Codex", cursor: "Cursor", windsurf: "Windsurf" };
+const harnessesOf = (n) => n.meta?.harness || [];
+const harnessLabels = (n) => harnessesOf(n).map((h) => HARNESS_TAG[h] || h);
 const GROUPS = [
   { key: "context", title: "Instructions & context", kinds: ["instruction", "hook"] },
-  { key: "skill", title: "Skills", kinds: ["skill"] },
+  { key: "skill", title: "Skills & commands", kinds: ["skill", "command"] },
   { key: "mcp", title: "MCP servers", kinds: ["mcp"] },
   { key: "extension", title: "Extensions", kinds: ["extension"] },
 ];
 const EDGE_LABEL = { static: "Configured", old: "Earlier", legacy: "Unconfirmed legacy", cur: "Used", turn: "Used in current turn", run: "Running" };
-const sources = Object.fromEntries(SOURCE_ORDER.map((source) => [source, true]));
+const sources = Object.fromEntries([...SOURCE_ORDER, ...Object.keys(HARNESS_TAG).map((h) => `h:${h}`)].map((source) => [source, true]));
 try {
   Object.assign(sources, JSON.parse(localStorage.getItem("harness-map-sources") || "{}"));
 } catch (error) {
@@ -324,7 +328,6 @@ try {
 }
 const HARNESS_MODES = ["inventory", "activity", "turn"];
 let state = null, mode = "inventory", harnessMode = "inventory", selectedId = null, transientId = null, query = "", renderFrame = null;
-const markdownCache = new Map(), markdownLoading = new Set();
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tileFor = (id) => document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`);
 const nodeFor = (id) => state.nodes.find((node) => node.id === id);
@@ -355,8 +358,9 @@ function nodeState(n) {
 function visible(n) {
   if (n.kind === "session" && mode !== "turn") return true;
   const included = mode === "turn" ? usedThisTurn(n.id)
-    : mode === "activity" ? hasActivity(n) || inContext(n) || isMatch(n) : sources[n.source] !== false;
-  return included && (!query || `${n.label} ${n.source} ${n.plugin || ""} ${n.path || ""} ${KIND_LABEL[n.kind]}`.toLowerCase().includes(query));
+    : mode === "activity" ? hasActivity(n) || inContext(n) || isMatch(n)
+    : sources[n.source] !== false && (!harnessesOf(n).length || harnessesOf(n).some((h) => sources[`h:${h}`] !== false));
+  return included && (!query || `${n.label} ${n.source} ${n.plugin || ""} ${n.path || ""} ${KIND_LABEL[n.kind]} ${harnessLabels(n).join(" ")}`.toLowerCase().includes(query));
 }
 function edgeList() {
   const edges = new Map(), rank = { static: 0, old: 1, legacy: 2, cur: 3, turn: 4, run: 5 };
@@ -395,7 +399,8 @@ function evidence(n, status) {
 }
 function tileHtml(n, edges) {
   const incoming = edges.filter((edge) => edge.to === n.id).sort((a, b) => Number(b.from === "session:session") - Number(a.from === "session:session") || a.from.localeCompare(b.from));
-  const status = nodeState(n), count = observedCount(n), source = SOURCE_TAG[n.source] || n.source;
+  const status = nodeState(n), count = observedCount(n);
+  const source = [SOURCE_TAG[n.source] || n.source, ...harnessesOf(n).filter((h) => h !== "copilot").map((h) => HARNESS_TAG[h] || h)].join(" / ");
   const actor = n.kind === "agent" || n.kind === "session";
   const summarizeUsage = !actor && count > 0;
   const callers = status === "turn" ? incoming.filter((edge) => edge.cls === "turn" || edge.cls === "run").map((edge) => edge.from) : [];
@@ -868,7 +873,11 @@ function highlight() {
   const id = selectedId || transientId;
   const edges = (mode === "turn" ? viewEdges() : edgeList()).filter((edge) => edge.from === id || edge.to === id);
   const connected = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
+  const source = id && nodeFor(id);
+  const highlightColor = ["agent", "session"].includes(source?.kind) ? actorColor(id) : "";
   for (const tile of document.querySelectorAll(".tile")) {
+    if (highlightColor) tile.style.setProperty("--hl-color", highlightColor);
+    else tile.style.removeProperty("--hl-color");
     tile.classList.toggle("related", !!id && tile.dataset.id !== id && connected.has(tile.dataset.id));
     const confirmed = edges.some((edge) => (edge.from === tile.dataset.id || edge.to === tile.dataset.id) && ["cur", "turn", "run"].includes(edge.cls));
     tile.classList.toggle("related-uncertain", !!id && tile.dataset.id !== id && connected.has(tile.dataset.id) && !confirmed);
@@ -898,24 +907,36 @@ function pluginHtml(n) {
   }).join("");
 }
 const fileDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-let selectedFileDate;
+let selectedFile;
 
 async function loadFileDate(selection) {
   try {
     const response = await fetch(`file-date?id=${encodeURIComponent(selection.id)}`);
     if (response.status === 204) return;
     if (!response.ok) throw new Error(`File date request failed (${response.status}).`);
-    const { modifiedAt } = await response.json();
+    const { modifiedAt, canOpenInEditor } = await response.json();
     selection.label = `Last modified: ${fileDateFormat.format(new Date(modifiedAt))}`;
+    selection.canOpenInEditor = canOpenInEditor;
   } catch (error) {
     console.warn("Harness Map file date:", error);
     selection.label = "Last modified: unavailable";
   }
-  if (selectedFileDate !== selection) return;
-  const date = document.getElementById("detail-file-date");
-  if (date) {
-    date.textContent = selection.label;
-    date.hidden = false;
+  if (selectedFile === selection) renderDetail();
+}
+
+async function openSelectedFile(selection) {
+  selection.opening = true;
+  selection.openStatus = "Opening Editor...";
+  renderDetail();
+  try {
+    const response = await fetch(`open-file?id=${encodeURIComponent(selection.id)}`, { method: "POST" });
+    if (!response.ok) throw new Error(await response.text());
+    selection.openStatus = "";
+  } catch (error) {
+    selection.openStatus = error.message;
+  } finally {
+    selection.opening = false;
+    if (selectedFile === selection) renderDetail();
   }
 }
 
@@ -923,58 +944,35 @@ function renderDetail() {
   const panel = document.getElementById("detail"), n = nodeFor(selectedId);
   const focused = panel.contains(document.activeElement);
   const relatedFocus = focused ? document.activeElement.dataset.related : null;
+  const openFocus = focused && document.activeElement.matches(".open-file");
   const scrollTop = panel.scrollTop;
-  const markdownWasOpen = panel.querySelector(".markdown-preview")?.dataset.id === n?.id && panel.querySelector(".markdown-preview")?.open;
   if (!n) {
     panel.innerHTML = '<div class="inspector-heading"><h2 id="detail-title">Component no longer present</h2><button class="close" aria-label="Close details">x</button></div><p>The inventory changed. Clear the selection to return to the current components.</p>';
   } else {
     const allEdges = mode === "turn" ? viewEdges() : edgeList();
     const count = observedCount(n), history = state.history.nodes[n.id];
-    const markdownPath = typeof n.path === "string" && /\.md$/i.test(n.path);
-    const markdownContent = markdownCache.get(n.id) ?? (markdownLoading.has(n.id) ? "Loading Markdown..." : "Open to load this file.");
     panel.innerHTML = `<div class="inspector-heading"><h2 id="detail-title">${esc(n.label)}</h2><button class="close" aria-label="Close details">x</button></div>
-      <div class="detail-meta">${KIND_LABEL[n.kind]} / ${esc((n.sources || [n.source]).map((s) => SOURCE_TAG[s] || s).join(", "))}${n.plugin ? " / " + esc(n.plugin) : ""}</div>
-      ${n.path ? `<div id="detail-file-date" class="file-date" ${selectedFileDate?.label ? "" : "hidden"}>${esc(selectedFileDate?.label || "")}</div><code>${esc(n.path)}</code>` : ""}
+      <div class="detail-meta">${KIND_LABEL[n.kind]} / ${esc((n.sources || [n.source]).map((s) => SOURCE_TAG[s] || s).join(", "))}${n.plugin ? " / " + esc(n.plugin) : ""}${harnessesOf(n).length ? " / " + esc(harnessLabels(n).join(", ")) : ""}</div>
+      ${n.path ? `<div class="file-date" ${selectedFile?.label ? "" : "hidden"}>${esc(selectedFile?.label || "")}</div><code>${esc(n.path)}</code>` : ""}
+      ${selectedFile?.canOpenInEditor ? `<button class="open-file" aria-disabled="${!!selectedFile.opening}">Open in Editor</button><span class="open-file-status" role="status">${esc(selectedFile.openStatus || "")}</span>` : ""}
       ${n.description ? `<p>${esc(n.description)}</p>` : ""}
       <p>${count ? `Used ${count} ${count === 1 ? "time" : "times"} this session.` : "No recorded usage this session."}${inContext(n) ? " Present in the session prompt." : ""}${isMatch(n) ? " An attempted edit matched the path rule; reading is unconfirmed." : ""}${history ? ` ${history.count} earlier records.` : ""}</p>
-      ${markdownPath ? `<details class="markdown-preview" data-id="${esc(n.id)}" ${markdownWasOpen ? "open" : ""}><summary>Read Markdown file</summary><pre class="markdown-content">${esc(markdownContent)}</pre></details>` : ""}
       ${!visible(n) ? '<p class="detail-meta">Not shown by the current filters.</p>' : ""}
       ${relationHtml("Incoming / used by", allEdges.filter((edge) => edge.to === n.id), "from")}
       ${relationHtml("Outgoing / uses", allEdges.filter((edge) => edge.from === n.id), "to")}
       ${pluginHtml(n)}`;
-    const preview = panel.querySelector(".markdown-preview");
-    preview?.addEventListener("toggle", () => {
-      if (!preview.open || markdownCache.has(n.id) || markdownLoading.has(n.id)) return;
-      markdownLoading.add(n.id);
-      preview.querySelector(".markdown-content").textContent = "Loading Markdown...";
-      fetch(`/markdown?id=${encodeURIComponent(n.id)}`)
-        .then((response) => {
-          if (!response.ok) throw new Error(response.status === 413 ? "Markdown file is too large to preview." : "Markdown file could not be read.");
-          return response.text();
-        })
-        .then((content) => {
-          markdownCache.set(n.id, content);
-          const current = panel.querySelector(".markdown-preview");
-          if (current?.dataset.id === n.id) current.querySelector(".markdown-content").textContent = content;
-        })
-        .catch((error) => {
-          const current = panel.querySelector(".markdown-preview");
-          if (current?.dataset.id === n.id) current.querySelector(".markdown-content").textContent = error.message;
-        })
-        .finally(() => markdownLoading.delete(n.id));
-    });
   }
   panel.hidden = false;
-  if (focused) (relatedFocus && panel.querySelector(`[data-related="${CSS.escape(relatedFocus)}"]`) || panel.querySelector(".close")).focus({ preventScroll: true });
+  if (focused) (relatedFocus && panel.querySelector(`[data-related="${CSS.escape(relatedFocus)}"]`) || openFocus && panel.querySelector(".open-file") || panel.querySelector(".close")).focus({ preventScroll: true });
   panel.scrollTop = scrollTop;
 }
 function select(id) {
   selectedId = id;
-  selectedFileDate = nodeFor(id)?.path ? { id } : null;
+  selectedFile = nodeFor(id)?.path ? { id } : null;
   document.querySelectorAll(".tile").forEach((tile) => tile.setAttribute("aria-pressed", String(tile.dataset.id === id)));
   document.getElementById("clear").hidden = false;
   renderDetail();
-  if (selectedFileDate) void loadFileDate(selectedFileDate);
+  if (selectedFile) void loadFileDate(selectedFile);
   highlight();
   document.getElementById("announcement").textContent = `Selected ${nodeFor(id)?.label || id}. Connections shown in details.`;
   document.querySelector("#detail .close").focus({ preventScroll: true });
@@ -982,7 +980,7 @@ function select(id) {
 function closeDetail(restoreFocus = true) {
   const previous = selectedId;
   selectedId = null;
-  selectedFileDate = null;
+  selectedFile = null;
   transientId = null;
   document.getElementById("detail").hidden = true;
   document.querySelectorAll(".tile").forEach((tile) => tile.setAttribute("aria-pressed", "false"));
@@ -991,7 +989,18 @@ function closeDetail(restoreFocus = true) {
   if (restoreFocus) (previous && tileFor(previous) || document.getElementById("search")).focus({ preventScroll: true });
   highlight();
 }
-document.getElementById("sources").innerHTML = SOURCE_ORDER.map((src) => `<button class="source-filter" data-src="${src}" aria-pressed="true">${SOURCE_TAG[src]}</button>`).join("");
+let sourceFilterKey;
+function renderSourceFilters() {
+  const present = new Set((state?.nodes || []).flatMap(harnessesOf));
+  const harnesses = Object.keys(HARNESS_TAG).filter((h) => present.has(h));
+  const key = harnesses.join(",");
+  if (key === sourceFilterKey) return;
+  sourceFilterKey = key;
+  const button = (key, label) => `<button class="source-filter" data-src="${key}" aria-pressed="${sources[key] !== false}">${label}</button>`;
+  document.getElementById("sources").innerHTML = SOURCE_ORDER.map((src) => button(src, SOURCE_TAG[src])).join("")
+    + (harnesses.length > 1 ? `<span class="source-sep" aria-hidden="true"></span>${harnesses.map((h) => button(`h:${h}`, HARNESS_TAG[h])).join("")}` : "");
+}
+renderSourceFilters();
 document.querySelector("header").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
@@ -1057,6 +1066,7 @@ document.getElementById("board").addEventListener("focusout", () => {
 });
 document.getElementById("detail").addEventListener("click", (event) => {
   if (event.target.closest(".close")) closeDetail();
+  if (event.target.closest(".open-file") && selectedFile?.canOpenInEditor && !selectedFile.opening) void openSelectedFile(selectedFile);
   const relation = event.target.closest("[data-related]");
   if (relation && !relation.disabled) select(relation.dataset.related);
 });
@@ -1074,6 +1084,7 @@ document.addEventListener("keydown", (event) => {
 const events = new EventSource("events");
 events.onmessage = (event) => {
   state = JSON.parse(event.data);
+  renderSourceFilters();
   scheduleRender();
 };
 events.addEventListener("failure", (event) => {
