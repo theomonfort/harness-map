@@ -81,7 +81,7 @@ If you use the chezmoi setup that tracks this repository's `main` as an
 external, refresh it with:
 
 ```sh
-chezmoi apply -R always "$HOME/.copilot/extensions/harness-map"
+chezmoi apply --refresh-externals=always "$HOME/.copilot/extensions/harness-map"
 ```
 
 There is no need to re-add the files to chezmoi. Both update methods leave the
