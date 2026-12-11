@@ -29,6 +29,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--color-focus
 header { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .heading, .toolbar, .legend, .panel-heading, .tile-top, .tile-bottom, .inspector-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .heading { justify-content: space-between; }
+.heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 12px; }
+.architecture-open { border: 1px solid var(--border); border-radius: 5px; background: var(--blue-wash); color: var(--blue); padding: 3px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.architecture-open:disabled { opacity: .6; cursor: default; }
+.architecture-status { margin: 6px 0 0; color: var(--text-color-danger, #b42318); font-size: 11px; }
 h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live { display: flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 11px; color: var(--muted); }
 .live::before { content: ""; width: 6px; height: 6px; background: var(--muted); border-radius: 50%; }
@@ -249,7 +253,10 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 <header>
   <div class="heading">
     <h1 id="repo">Harness Map</h1>
-    <span class="live" id="live">Connecting...</span>
+    <div class="heading-actions">
+      <button class="architecture-open" id="open-architecture" type="button" aria-label="Open repository architecture in a separate canvas" hidden>Architecture &#8599;</button>
+      <span class="live" id="live">Connecting...</span>
+    </div>
   </div>
   <div class="toolbar">
     <div class="tabs" aria-label="Section">
@@ -271,6 +278,7 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
     <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
   </div>
   <div id="sources" role="group" aria-label="Inventory sources" hidden></div>
+  <p class="architecture-status" id="architecture-status" role="status" hidden></p>
 </header>
 <p id="err" role="alert" hidden></p>
 <main id="main">
@@ -332,6 +340,32 @@ try {
 }
 const HARNESS_MODES = ["inventory", "activity", "turn"];
 let state = null, mode = "inventory", harnessMode = "inventory", selectedId = null, transientId = null, query = "", renderFrame = null;
+let architectureOpening = false, architectureOpenError = "";
+function renderArchitecture() {
+  const button = document.getElementById("open-architecture");
+  button.hidden = !state?.architecture && !state?.architectureError;
+  button.disabled = architectureOpening || !!state?.architectureError;
+  button.title = state?.architecture?.path || "Architecture document unavailable";
+  button.textContent = architectureOpening ? "Opening..." : "Architecture \u2197";
+  const status = document.getElementById("architecture-status");
+  status.textContent = architectureOpenError || state?.architectureError || "";
+  status.hidden = !status.textContent;
+}
+async function openArchitecture() {
+  if (!state?.architecture || architectureOpening) return;
+  architectureOpening = true;
+  architectureOpenError = "";
+  renderArchitecture();
+  try {
+    const response = await fetch(`open-architecture?root=${encodeURIComponent(state.repo.root)}`, { method: "POST" });
+    if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
+  } catch (error) {
+    architectureOpenError = error.message;
+  } finally {
+    architectureOpening = false;
+    renderArchitecture();
+  }
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tileFor = (id) => document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`);
 const nodeFor = (id) => state.nodes.find((node) => node.id === id);
@@ -1057,6 +1091,7 @@ renderSourceFilters();
 document.querySelector("header").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (button.id === "open-architecture") { void openArchitecture(); return; }
   if (button.dataset.section || button.dataset.mode) {
     const next = button.dataset.mode || (button.dataset.section === "harness" ? harnessMode : button.dataset.section);
     if (["fusion", "workflows"].includes(next) && mode !== next) {
@@ -1141,6 +1176,7 @@ document.addEventListener("keydown", (event) => {
 const events = new EventSource("events");
 events.onmessage = (event) => {
   state = JSON.parse(event.data);
+  renderArchitecture();
   renderSourceFilters();
   scheduleRender();
 };
