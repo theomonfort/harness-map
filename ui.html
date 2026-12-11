@@ -813,7 +813,9 @@ function renderWorkflows() {
     workflowPRs ? `${workflowPRs.complete ? "Scanned" : "Partial history: scanned"} ${workflowPRs.scanned.toLocaleString()} of ${workflowPRs.total.toLocaleString()} merged PRs. Counts updated ${new Date(workflowPRs.fetchedAt).toLocaleString()}.${workflowPRs.complete ? "" : " Counts are lower bounds; refresh to try again."}` : "";
   notice.hidden = !notice.textContent;
   const all = workflowSnapshot?.workflows || [];
-  const matching = all.filter(workflowMatches);
+  const attributedCount = (workflow) => workflowPRs && Object.hasOwn(workflowPRs.counts, workflow.id) ? workflowPRs.counts[workflow.id] : 0;
+  const matching = all.filter(workflowMatches).sort((a, b) =>
+    attributedCount(b) - attributedCount(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const html = !all.length ? "" : !matching.length ? `<p class="empty">No workflows match "${esc(workflowQuery)}".</p>` :
     `${workflowQuery ? `<p class="summary"><span><strong>${matching.length} matching</strong> / ${all.length} workflows</span></p>` : ""}<div class="workflow-table-wrap"><table class="workflow-table">
     <thead><tr><th scope="col">Workflow</th><th scope="col">Latest run</th><th scope="col">Merged PRs</th></tr></thead>
@@ -822,7 +824,7 @@ function renderWorkflows() {
       const outcome = run?.conclusion || run?.status || "";
       const tone = ["success", "neutral", "skipped"].includes(outcome) ? "completed" :
         ["failure", "cancelled", "timed_out", "action_required", "startup_failure"].includes(outcome) ? "issue" : "running";
-      const attributed = workflowPRs && Object.hasOwn(workflowPRs.counts, workflow.id) ? workflowPRs.counts[workflow.id] : 0;
+      const attributed = attributedCount(workflow);
       const count = workflowPRs ? `${workflowPRs.complete ? "" : "\u2265"}${attributed.toLocaleString()}` :
         workflowPRPending ? "..." : "Unavailable";
       const name = workflowSnapshot.canOpenInEditor
