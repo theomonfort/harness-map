@@ -1,6 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorkflowService, parseGitHubRemote, workflowDefinition, workflowIds } from "./workflows.mjs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createWorkflowService as createService, parseGitHubRemote, workflowDefinition, workflowIds } from "./workflows.mjs";
+
+function createWorkflowService(root, options = {}) {
+    return createService(root, { cacheDir: null, ...options });
+}
+
+async function withCache(callback) {
+    const cacheDir = await mkdtemp(join(tmpdir(), "harness-map-workflows-"));
+    try {
+        await callback(cacheDir);
+    } finally {
+        await rm(cacheDir, { recursive: true, force: true });
+    }
+}
 
 const repo = { host: "github.example.com", owner: "owner", name: "repo" };
 const base = "repos/owner/repo";
@@ -14,7 +30,9 @@ const workflow = { id: 12, name: "Daily fixes", path: ".github/workflows/daily.l
 const resolve = async () => repo;
 const page = (bodies, hasNextPage = false, endCursor = null, totalCount = bodies.length) => ({
     data: { repository: { pullRequests: {
-        nodes: bodies.map((body) => ({ body })), totalCount, pageInfo: { hasNextPage, endCursor },
+        nodes: bodies.map((body, index) => ({
+            id: `${endCursor || "page"}-${index}`, body, updatedAt: "2026-01-01T00:00:00Z",
+        })), totalCount, pageInfo: { hasNextPage, endCursor },
     } } },
 });
 const marker = (id) => `<!-- gh-aw-workflow-id: ${id} -->`;
@@ -135,18 +153,20 @@ test("merged PR scan follows all cursors and deduplicates repeated markers withi
     assert.equal(result.complete, true);
 });
 
-test("partial scans are lower bounds and are never cached as complete", async () => {
+test("partial scans resume from their last cursor instead of starting over", async () => {
     let calls = 0;
-    const service = createWorkflowService("/repo", { resolve, maxPages: 1, request: async () => {
+    const service = createWorkflowService("/repo", { resolve, maxPages: 1, request: async (_, __, variables) => {
         calls++;
-        return page([marker("daily")], true, "next", 200);
+        return variables.after ? page([marker("daily")], false, null, 200) : page([marker("daily")], true, "next", 200);
     } });
     const result = await service.mergedPRs();
     assert.equal(result.complete, false);
     assert.equal(result.scanned, 1);
     assert.equal(result.total, 200);
     assert.equal(result.counts.daily, 1);
-    await service.mergedPRs();
+    const resumed = await service.mergedPRs(true);
+    assert.equal(resumed.complete, true);
+    assert.equal(resumed.scanned, 2);
     assert.equal(calls, 2);
 });
 
@@ -185,7 +205,9 @@ test("concurrent loads deduplicate; successful PR cache expires after five minut
     await service.mergedPRs(true);
     assert.equal(calls, 2);
     time = 300001;
-    await service.mergedPRs();
+    assert.equal((await service.mergedPRs()).stale, true);
+    assert.equal(calls, 2);
+    await service.mergedPRs(true);
     assert.equal(calls, 3);
 });
 
@@ -199,4 +221,94 @@ test("failed PR requests can be retried and arbitrary marker IDs do not inherit 
     const result = await service.mergedPRs();
     assert.equal(result.counts.__proto__, 1);
     assert.equal(result.counts.constructor, 1);
+});
+
+test("workflow snapshots persist across service restarts and stale data is returned before refresh", async () => {
+    await withCache(async (cacheDir) => {
+        let time = 0, calls = 0;
+        const request = async (_, endpoint) => {
+            calls++;
+            if (endpoint === base) return { default_branch: "main" };
+            if (endpoint.includes("/contents/")) return definitions;
+            if (endpoint.includes("/actions/workflows?")) return { workflows: [workflow] };
+            if (endpoint.includes("/runs?")) return { workflow_runs: [] };
+            assert.fail(endpoint);
+        };
+        const first = createService("/repo", { resolve, request, now: () => time, cacheDir });
+        const initial = await first.workflows();
+        assert.equal(initial.workflows[0].name, workflow.name);
+        const callsAfterInitialLoad = calls;
+
+        time = 60001;
+        const restarted = createService("/repo", { resolve, request, now: () => time, cacheDir });
+        const stale = await restarted.workflows();
+        assert.equal(stale.stale, true);
+        assert.equal(stale.workflows[0].name, workflow.name);
+        assert.equal(calls, callsAfterInitialLoad);
+        const refreshed = await restarted.workflows(true);
+        assert.equal(refreshed.stale, undefined);
+        assert.equal(calls, callsAfterInitialLoad + 4);
+    });
+});
+
+test("partial PR scan cursor and counts survive service restarts", async () => {
+    await withCache(async (cacheDir) => {
+        const cursors = [];
+        const first = createService("/repo", {
+            resolve, maxPages: 1, cacheDir,
+            request: async (_, __, variables) => {
+                cursors.push(variables.after);
+                return page([marker("daily")], true, "next", 200);
+            },
+        });
+        const partial = await first.mergedPRs();
+        assert.equal(partial.complete, false);
+        assert.equal(partial.counts.daily, 1);
+
+        const restarted = createService("/repo", {
+            resolve, maxPages: 1, cacheDir,
+            request: async (_, __, variables) => {
+                cursors.push(variables.after);
+                return page([marker("daily")], false, null, 200);
+            },
+        });
+        const complete = await restarted.mergedPRs(true);
+        assert.deepEqual(cursors, [undefined, "next"]);
+        assert.equal(complete.complete, true);
+        assert.equal(complete.counts.daily, 2);
+        assert.equal(complete.scanned, 2);
+    });
+});
+
+test("refresh updates recent merged PR markers without rescanning older pages", async () => {
+    let calls = 0;
+    const service = createWorkflowService("/repo", { resolve, request: async (_, __, variables) => {
+        calls++;
+        if (calls === 1) return {
+            data: { repository: { pullRequests: {
+                nodes: [
+                    { id: "old", body: marker("old"), updatedAt: "2026-01-01T00:00:00Z" },
+                    { id: "ancient", body: marker("ancient"), updatedAt: "2025-12-01T00:00:00Z" },
+                ],
+                totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null },
+            } } },
+        };
+        assert.equal(variables.after, undefined);
+        return {
+            data: { repository: { pullRequests: {
+                nodes: [
+                    { id: "new", body: marker("new"), updatedAt: "2026-01-03T00:00:00Z" },
+                    { id: "old", body: marker("revised"), updatedAt: "2026-01-01T00:00:00Z" },
+                    { id: "ancient", body: marker("ancient"), updatedAt: "2025-12-01T00:00:00Z" },
+                ],
+                totalCount: 3, pageInfo: { hasNextPage: true, endCursor: "unused" },
+            } } },
+        };
+    } });
+    await service.mergedPRs();
+    const refreshed = await service.mergedPRs(true);
+    assert.equal(calls, 2);
+    assert.equal(refreshed.complete, true);
+    assert.equal(refreshed.scanned, 3);
+    assert.deepEqual({ ...refreshed.counts }, { ancient: 1, new: 1, revised: 1 });
 });

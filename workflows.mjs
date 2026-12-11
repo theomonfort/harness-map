@@ -1,11 +1,17 @@
 import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
+import { COPILOT_HOME } from "./scan.mjs";
 
 const exec = promisify(execFile);
+const DEFAULT_CACHE_DIR = join(COPILOT_HOME, "extensions", "harness-map", "artifacts", "workflows");
+const CACHE_VERSION = 3;
 const MERGED_PRS = `query($owner:String!,$name:String!,$after:String) {
   repository(owner:$owner,name:$name) {
-    pullRequests(states:MERGED,first:100,after:$after,orderBy:{field:CREATED_AT,direction:DESC}) {
-      totalCount nodes { body } pageInfo { hasNextPage endCursor }
+    pullRequests(states:MERGED,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}) {
+      totalCount nodes { id body updatedAt } pageInfo { hasNextPage endCursor }
     }
   }
 }`;
@@ -80,21 +86,82 @@ async function mapLimited(items, callback) {
     return results;
 }
 
-export function createWorkflowService(root, { request = githubRequest, resolve, now = Date.now, maxPages = 50, budgetMs = 60000 } = {}) {
+export function createWorkflowService(root, {
+    request = githubRequest, resolve, now = Date.now, maxPages = 50, budgetMs = 60000,
+    cacheDir = DEFAULT_CACHE_DIR,
+} = {}) {
     const cache = new Map();
     const pending = new Map();
+    const loaded = new Map();
+    let remotePromise;
     const resolveRemote = resolve || (async () => {
         const { stdout } = await exec("git", ["config", "--get", "remote.origin.url"], { cwd: root, encoding: "utf8", timeout: 5000 });
         return parseGitHubRemote(stdout);
     });
-    const repository = async () => ({ ...await resolveRemote(), root });
+    const repository = async () => {
+        remotePromise ||= resolveRemote();
+        return { ...await remotePromise, root };
+    };
+    const cacheFile = (repo, key) => {
+        const id = createHash("sha256").update(`${repo.host}/${repo.owner}/${repo.name}`).digest("hex");
+        return join(cacheDir, `${id}-${key}.json`);
+    };
+    async function readCache(repo, key) {
+        if (!cacheDir) return;
+        if (!loaded.has(key)) {
+            loaded.set(key, (async () => {
+                try {
+                    const stored = JSON.parse(await readFile(cacheFile(repo, key), "utf8"));
+                    const validData = key === "workflows"
+                        ? Array.isArray(stored?.data?.workflows)
+                        : stored?.data?.counts && typeof stored.data.counts === "object" &&
+                            Number.isFinite(stored.data.scanned) && Number.isFinite(stored.data.total) &&
+                            typeof stored.data.complete === "boolean" &&
+                            stored.data.prMarkers && typeof stored.data.prMarkers === "object";
+                    if (stored?.version === CACHE_VERSION && Number.isFinite(stored.time) && validData) {
+                        cache.set(key, { time: stored.time, data: stored.data });
+                    }
+                } catch (error) {
+                    if (error.code !== "ENOENT" && error instanceof SyntaxError) {
+                        console.warn(`Harness Map ignored invalid ${key} cache: ${error.message}`);
+                    } else if (error.code !== "ENOENT") {
+                        console.warn(`Harness Map could not read ${key} cache: ${error.message}`);
+                    }
+                }
+            })());
+        }
+        return loaded.get(key);
+    }
+    async function writeCache(repo, key, value) {
+        if (!cacheDir) return;
+        try {
+            await mkdir(cacheDir, { recursive: true });
+            const file = cacheFile(repo, key);
+            const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+            await writeFile(temporary, JSON.stringify({ version: CACHE_VERSION, ...value }));
+            await rename(temporary, file);
+        } catch (error) {
+            console.warn(`Harness Map could not persist ${key} cache: ${error.message}`);
+        }
+    }
+    async function saveProgress(repo, key, data) {
+        const value = { time: now(), data };
+        cache.set(key, value);
+        await writeCache(repo, key, value);
+    }
     async function cached(key, ttl, refresh, load) {
-        if (pending.has(key)) return pending.get(key);
+        const repo = await repository();
+        await readCache(repo, key);
         const value = cache.get(key);
-        if (!refresh && value && now() - value.time < ttl) return value.data;
+        if (!refresh && value && value.data.complete !== false && now() - value.time < ttl) {
+            return { ...value.data, stale: false };
+        }
+        if (!refresh && value) return { ...value.data, stale: true };
+        if (pending.has(key)) return pending.get(key);
         const promise = load().then((data) => {
-            if (data.complete !== false) cache.set(key, { time: now(), data });
-            return data;
+            const value = { time: now(), data };
+            cache.set(key, value);
+            return writeCache(repo, key, value).then(() => data);
         }).finally(() => pending.delete(key));
         pending.set(key, promise);
         return promise;
@@ -156,25 +223,64 @@ export function createWorkflowService(root, { request = githubRequest, resolve, 
         mergedPRs(refresh = false) {
             return cached("prs", 300000, refresh, async () => {
                 const repo = await repository();
-                const counts = Object.create(null);
+                const previous = cache.get("prs")?.data;
+                const resume = previous?.complete === false && previous.cursor ? previous : null;
+                const checkpoint = resume || (previous?.complete && previous.watermark ? previous : null);
+                const counts = Object.assign(Object.create(null), checkpoint?.counts);
+                const prMarkers = Object.assign(Object.create(null), checkpoint?.prMarkers);
+                const cutoff = resume ? resume.cutoff : checkpoint?.watermark;
                 const started = now();
-                let after, scanned = 0, total = 0, complete = false;
+                let after = resume?.cursor, scanned = checkpoint?.scanned || 0;
+                let total = checkpoint?.total || 0, complete = false;
+                let watermark = checkpoint?.watermark || null;
                 for (let page = 0; page < maxPages; page++) {
                     const result = await request(repo, "graphql", { owner: repo.owner, name: repo.name, after });
                     const connection = result.data?.repository?.pullRequests;
                     if (!connection) throw new Error("GitHub did not return merged pull requests.");
                     total = connection.totalCount;
-                    scanned += connection.nodes.length;
                     for (const pr of connection.nodes) {
-                        for (const id of workflowIds(pr.body)) counts[id] = (counts[id] || 0) + 1;
+                        if (cutoff && pr.updatedAt < cutoff) {
+                            complete = true;
+                            break;
+                        }
+                        const ids = [...workflowIds(pr.body)];
+                        const oldIds = prMarkers[pr.id];
+                        if (oldIds) {
+                            for (const id of oldIds) {
+                                if (counts[id] <= 1) delete counts[id];
+                                else counts[id]--;
+                            }
+                        } else {
+                            scanned++;
+                        }
+                        for (const id of ids) counts[id] = (counts[id] || 0) + 1;
+                        prMarkers[pr.id] = ids;
+                        if (pr.updatedAt && (!watermark || pr.updatedAt > watermark)) watermark = pr.updatedAt;
                     }
-                    if (!connection.pageInfo.hasNextPage) { complete = true; break; }
-                    const cursor = connection.pageInfo.endCursor;
-                    if (!cursor || cursor === after) throw new Error("GitHub returned an invalid pull request page cursor.");
-                    after = cursor;
-                    if (now() - started >= budgetMs) break;
+                    if (complete || !connection.pageInfo.hasNextPage) {
+                        after = undefined;
+                        if (cutoff && scanned !== total) {
+                            // History changed outside the incremental window. Rebuild instead of publishing inconsistent counts.
+                            for (const id of Object.keys(counts)) delete counts[id];
+                            for (const id of Object.keys(prMarkers)) delete prMarkers[id];
+                            scanned = 0;
+                            watermark = null;
+                            complete = false;
+                        } else {
+                            complete = true;
+                        }
+                    } else {
+                        const cursor = connection.pageInfo.endCursor;
+                        if (!cursor || cursor === after) throw new Error("GitHub returned an invalid pull request page cursor.");
+                        after = cursor;
+                    }
+                    await saveProgress(repo, "prs", {
+                        counts, prMarkers, scanned, total, complete, cursor: after, watermark, cutoff,
+                        fetchedAt: new Date(now()).toISOString(),
+                    });
+                    if (!after || now() - started >= budgetMs) break;
                 }
-                return { counts, scanned, total, complete, fetchedAt: new Date(now()).toISOString() };
+                return { counts, prMarkers, scanned, total, complete, cursor: after, watermark, cutoff, fetchedAt: new Date(now()).toISOString() };
             });
         },
     };

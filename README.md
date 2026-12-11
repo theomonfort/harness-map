@@ -55,6 +55,12 @@ provenance markers are supported. Unmarked PRs and a renamed workflow's former
 ID are excluded. Scans are limited to 5,000 PRs or about one minute. Partial
 counts are shown as lower bounds, and failed requests show unavailable counts
 rather than zero. The tab does not modify workflow runs, PRs, or repository files.
+Workflow snapshots and PR attribution are cached per repository under
+`$COPILOT_HOME/extensions/harness-map/artifacts/workflows/` (by default,
+`~/.copilot/extensions/harness-map/artifacts/workflows/`). Cached data appears
+immediately and refreshes in the background when stale. Interrupted PR scans
+resume from their saved cursor, and later refreshes only scan recently updated
+merged PRs rather than the full history.
 
 ## Local data and tracking limits
 

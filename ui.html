@@ -728,26 +728,42 @@ async function workflowFetch(path) {
 async function loadWorkflows(refresh = false) {
   const root = state.repo.root;
   if (workflowRoot === root && (workflowPending || (!refresh && (workflowSnapshot || workflowError)))) return;
+  const sameRoot = workflowRoot === root;
   workflowRoot = root;
   const request = ++workflowRequest;
   workflowPending = true;
   workflowPRPending = false;
-  workflowSnapshot = workflowPRs = workflowOpen = undefined;
+  if (!sameRoot) workflowSnapshot = workflowPRs = workflowOpen = undefined;
   workflowError = workflowPRError = "";
   renderWorkflows();
   try {
-    const snapshot = await workflowFetch(`workflows${refresh ? "?refresh=1" : ""}`);
+    let snapshot = await workflowFetch(`workflows${refresh ? "?refresh=1" : ""}`);
     if (request !== workflowRequest) return;
     if (snapshot.root !== root) throw new Error("The checkout changed while loading workflows. Refresh the list and try again.");
     workflowSnapshot = snapshot;
+    renderWorkflows();
+    if (snapshot.stale) {
+      workflowPending = true;
+      renderWorkflows();
+      snapshot = await workflowFetch("workflows?refresh=1");
+      if (request !== workflowRequest) return;
+      if (snapshot.root !== root) throw new Error("The checkout changed while loading workflows. Refresh the list and try again.");
+      workflowSnapshot = snapshot;
+    }
     workflowPending = false;
     if (snapshot.workflows.length) {
       workflowPRPending = true;
       renderWorkflows();
       try {
-        const prs = await workflowFetch(`workflow-prs${refresh ? "?refresh=1" : ""}`);
+        let prs = await workflowFetch(`workflow-prs${refresh ? "?refresh=1" : ""}`);
         if (request !== workflowRequest) return;
         workflowPRs = prs;
+        renderWorkflows();
+        if (prs.stale) {
+          prs = await workflowFetch("workflow-prs?refresh=1");
+          if (request !== workflowRequest) return;
+          workflowPRs = prs;
+        }
       } catch (error) {
         if (request !== workflowRequest) return;
         workflowPRError = error.message;
@@ -785,7 +801,7 @@ function renderWorkflows() {
   document.getElementById("workflows-meta").textContent = workflowSnapshot
     ? `${workflowSnapshot.host}/${workflowSnapshot.repo} / ${workflowSnapshot.branch} / Updated ${new Date(workflowSnapshot.fetchedAt).toLocaleString()}` : "";
   const status = document.getElementById("workflows-status");
-  status.textContent = workflowError || (workflowPending ? "Loading repository workflows..." :
+  status.textContent = workflowError || (workflowPending ? workflowSnapshot ? "Refreshing cached workflow data..." : "Loading repository workflows..." :
     workflowSnapshot && !workflowSnapshot.workflows.length ? "No GitHub Agentic Workflows found. Workflows are detected by matching .md and .lock.yml files in .github/workflows on the default branch." : "");
   status.classList.toggle("workflow-notice", !!workflowError);
   const openStatus = document.getElementById("workflows-open-status");
@@ -793,7 +809,7 @@ function renderWorkflows() {
   openStatus.hidden = !openStatus.textContent;
   const notice = document.getElementById("workflows-pr-status");
   notice.textContent = workflowPRError ? `Merged PR counts unavailable: ${workflowPRError}` :
-    workflowPRPending ? "Counting attributed merged PRs..." :
+    workflowPRPending ? workflowPRs ? `Refreshing merged PR counts. Cached counts updated ${new Date(workflowPRs.fetchedAt).toLocaleString()}.` : "Counting attributed merged PRs..." :
     workflowPRs ? `${workflowPRs.complete ? "Scanned" : "Partial history: scanned"} ${workflowPRs.scanned.toLocaleString()} of ${workflowPRs.total.toLocaleString()} merged PRs. Counts updated ${new Date(workflowPRs.fetchedAt).toLocaleString()}.${workflowPRs.complete ? "" : " Counts are lower bounds; refresh to try again."}` : "";
   notice.hidden = !notice.textContent;
   const all = workflowSnapshot?.workflows || [];
