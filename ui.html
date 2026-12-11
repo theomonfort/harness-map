@@ -215,6 +215,9 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 .workflow-table small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 .workflow-table a { color: var(--blue); text-decoration: none; }
 .workflow-table a:hover { text-decoration: underline; }
+.workflow-open { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 650; text-align: left; }
+.workflow-open:hover { text-decoration: underline; }
+.workflow-open[aria-disabled="true"] { opacity: .6; cursor: progress; }
 .workflow-table .workflow-count { text-align: right; white-space: nowrap; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--green); }
 .workflow-table .workflow-count small { font-size: 10px; font-weight: normal; }
 .workflow-notice { color: var(--orange); font-size: 11px; }
@@ -283,6 +286,7 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <button class="fusion-button" id="workflows-refresh" type="button">Refresh</button>
     </div>
     <p class="empty" id="workflows-status" role="status"></p>
+    <p class="workflow-notice" id="workflows-open-status" role="status" hidden></p>
     <div id="workflows-list"></div>
     <p class="workflow-notice" id="workflows-pr-status" role="status" hidden></p>
     <p class="footnote">Merged PRs are attributed by gh-aw workflow markers in PR bodies, in this repository only. PRs without these markers, or created in other repositories, are not counted. Renamed workflows have separate histories.</p>
@@ -702,7 +706,7 @@ function renderFusion() {
   document.getElementById("fusion-more").hidden = displayed.length >= matching.length;
 }
 let workflowSnapshot, workflowPRs, workflowError = "", workflowPRError = "", workflowPending = false, workflowPRPending = false;
-let workflowRepoKey, workflowRequest = 0, renderedWorkflows, workflowQuery = "";
+let workflowRoot, workflowRequest = 0, renderedWorkflows, workflowQuery = "", workflowOpen;
 function workflowMatches(workflow) {
   return !workflowQuery || `${workflow.name} ${workflow.id} ${workflow.path} ${workflow.state}`.toLowerCase().includes(workflowQuery);
 }
@@ -722,18 +726,19 @@ async function workflowFetch(path) {
   return data;
 }
 async function loadWorkflows(refresh = false) {
-  const key = state.repo.key;
-  if (workflowRepoKey === key && (workflowPending || (!refresh && (workflowSnapshot || workflowError)))) return;
-  workflowRepoKey = key;
+  const root = state.repo.root;
+  if (workflowRoot === root && (workflowPending || (!refresh && (workflowSnapshot || workflowError)))) return;
+  workflowRoot = root;
   const request = ++workflowRequest;
   workflowPending = true;
   workflowPRPending = false;
-  workflowSnapshot = workflowPRs = undefined;
+  workflowSnapshot = workflowPRs = workflowOpen = undefined;
   workflowError = workflowPRError = "";
   renderWorkflows();
   try {
     const snapshot = await workflowFetch(`workflows${refresh ? "?refresh=1" : ""}`);
     if (request !== workflowRequest) return;
+    if (snapshot.root !== root) throw new Error("The checkout changed while loading workflows. Refresh the list and try again.");
     workflowSnapshot = snapshot;
     workflowPending = false;
     if (snapshot.workflows.length) {
@@ -758,6 +763,22 @@ async function loadWorkflows(refresh = false) {
     }
   }
 }
+async function openWorkflow(id) {
+  const snapshot = workflowSnapshot;
+  if (!snapshot?.canOpenInEditor || snapshot.root !== state.repo.root || workflowOpen?.pending) return;
+  const operation = { pending: true, message: "Opening Editor..." };
+  workflowOpen = operation;
+  renderWorkflows();
+  try {
+    await requestEditor({ workflow: id, root: snapshot.root });
+    operation.message = "";
+  } catch (error) {
+    operation.message = error.message;
+  } finally {
+    operation.pending = false;
+    if (workflowOpen === operation && snapshot.root === state.repo.root) renderWorkflows();
+  }
+}
 function renderWorkflows() {
   const refresh = document.getElementById("workflows-refresh");
   refresh.disabled = workflowPending || workflowPRPending;
@@ -767,6 +788,9 @@ function renderWorkflows() {
   status.textContent = workflowError || (workflowPending ? "Loading repository workflows..." :
     workflowSnapshot && !workflowSnapshot.workflows.length ? "No GitHub Agentic Workflows found. Workflows are detected by matching .md and .lock.yml files in .github/workflows on the default branch." : "");
   status.classList.toggle("workflow-notice", !!workflowError);
+  const openStatus = document.getElementById("workflows-open-status");
+  openStatus.textContent = workflowOpen?.message || "";
+  openStatus.hidden = !openStatus.textContent;
   const notice = document.getElementById("workflows-pr-status");
   notice.textContent = workflowPRError ? `Merged PR counts unavailable: ${workflowPRError}` :
     workflowPRPending ? "Counting attributed merged PRs..." :
@@ -785,7 +809,11 @@ function renderWorkflows() {
       const attributed = workflowPRs && Object.hasOwn(workflowPRs.counts, workflow.id) ? workflowPRs.counts[workflow.id] : 0;
       const count = workflowPRs ? `${workflowPRs.complete ? "" : "\u2265"}${attributed.toLocaleString()}` :
         workflowPRPending ? "..." : "Unavailable";
-      return `<tr><td><strong>${workflowLink(workflow.url, workflow.name)}</strong><small>${esc(workflow.path)}</small>
+      const name = workflowSnapshot.canOpenInEditor
+        ? `<button type="button" class="workflow-open" data-open-workflow="${esc(workflow.id)}" aria-disabled="${!!workflowOpen?.pending}" title="Open in Editor">${esc(workflow.name)}</button>`
+        : workflowLink(workflow.url, workflow.name);
+      return `<tr><td><strong>${name}</strong><small>${esc(workflow.path)}</small>
+        ${workflowSnapshot.canOpenInEditor ? `<small>${workflowLink(workflow.url, "View on GitHub")}</small>` : ""}
         ${workflow.state !== "active" ? `<small>${esc(readableToken(workflow.state))}</small>` : ""}</td>
         <td>${workflow.runError ? `<span class="workflow-notice">${esc(workflow.runError)}</span>` :
           run ? `${workflowLink(run.url, `Run #${run.number}`)} <span class="fusion-outcome" data-state="${tone}">${esc(readableToken(outcome))}</span>
@@ -793,7 +821,10 @@ function renderWorkflows() {
         <td class="workflow-count">${esc(count)}${workflowPRs ? "<small>attributed</small>" : ""}</td></tr>`;
     }).join("")}</tbody></table></div>`;
   if (renderedWorkflows !== html) {
-    document.getElementById("workflows-list").innerHTML = html;
+    const list = document.getElementById("workflows-list");
+    const focused = document.activeElement?.dataset.openWorkflow;
+    list.innerHTML = html;
+    if (focused != null) list.querySelector(`[data-open-workflow="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     renderedWorkflows = html;
   }
 }
@@ -924,13 +955,17 @@ async function loadFileDate(selection) {
   if (selectedFile === selection) renderDetail();
 }
 
+async function requestEditor(params) {
+  const response = await fetch(`open-file?${new URLSearchParams(params)}`, { method: "POST" });
+  if (!response.ok) throw new Error(await response.text());
+}
+
 async function openSelectedFile(selection) {
   selection.opening = true;
   selection.openStatus = "Opening Editor...";
   renderDetail();
   try {
-    const response = await fetch(`open-file?id=${encodeURIComponent(selection.id)}`, { method: "POST" });
-    if (!response.ok) throw new Error(await response.text());
+    await requestEditor({ id: selection.id });
     selection.openStatus = "";
   } catch (error) {
     selection.openStatus = error.message;
@@ -1028,6 +1063,10 @@ document.getElementById("fusion-retry").addEventListener("click", () => {
   renderFusion();
 });
 document.getElementById("workflows-refresh").addEventListener("click", () => { void loadWorkflows(true); });
+document.getElementById("workflows-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open-workflow]");
+  if (button) void openWorkflow(button.dataset.openWorkflow);
+});
 document.getElementById("fusion-stats").addEventListener("click", (event) => {
   const pattern = event.target.closest("button[data-pattern]")?.dataset.pattern;
   if (!pattern) return;

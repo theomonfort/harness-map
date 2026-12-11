@@ -12,7 +12,7 @@ import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, 
 import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
-import { createWorkflowService } from "./workflows.mjs";
+import { createWorkflowService, workflowDefinition } from "./workflows.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SESSION_NODE = "session:session";
@@ -528,9 +528,8 @@ function broadcastAll() {
 
 async function startServer(entry) {
     const workflowServices = new Map();
-    function workflowService() {
-        const root = resolveRepo(entry.repoPath || sessionCwd).root;
-        if (!workflowServices.has(root)) workflowServices.set(root, createWorkflowService(root));
+    function workflowContext(root) {
+        if (!workflowServices.has(root)) workflowServices.set(root, { service: createWorkflowService(root) });
         return workflowServices.get(root);
     }
     const server = createServer((req, res) => {
@@ -549,10 +548,19 @@ async function startServer(entry) {
             res.setHeader("Content-Type", "application/json");
             res.setHeader("Cache-Control", "no-store");
             res.setHeader("X-Content-Type-Options", "nosniff");
-            const service = workflowService();
+            const { root } = resolveRepo(entry.repoPath || sessionCwd);
+            const context = workflowContext(root);
             const refresh = url.searchParams.get("refresh") === "1";
-            const result = url.pathname === "/workflows" ? service.workflows(refresh) : service.mergedPRs(refresh);
-            result.then((data) => res.end(JSON.stringify(data))).catch((error) => {
+            const definitions = url.pathname === "/workflows";
+            const result = definitions ? context.service.workflows(refresh) : context.service.mergedPRs(refresh);
+            result.then((data) => {
+                if (definitions) {
+                    context.snapshot = data;
+                    res.end(JSON.stringify({ ...data, root, canOpenInEditor: root === ownRepo.root }));
+                } else {
+                    res.end(JSON.stringify(data));
+                }
+            }).catch((error) => {
                 res.statusCode = 502;
                 res.end(JSON.stringify({ error: error.message }));
             });
@@ -623,9 +631,33 @@ async function startServer(entry) {
                 res.end("Open files from the Harness Map canvas.");
                 return;
             }
-            const id = url.searchParams.get("id");
-            const { repo, nodes } = scanFor(entry.repoPath);
-            const node = nodes.find((item) => item.id === id);
+            const openingWorkflow = url.searchParams.has("workflow");
+            let repo, node;
+            if (openingWorkflow) {
+                repo = resolveRepo(entry.repoPath || sessionCwd);
+                const snapshot = workflowServices.get(repo.root)?.snapshot;
+                if (repo.root !== url.searchParams.get("root") || !snapshot) {
+                    res.writeHead(409);
+                    res.end("The workflow list is out of date. Refresh it and try again.");
+                    return;
+                }
+                if (repo.root !== ownRepo.root) {
+                    res.writeHead(403);
+                    res.end("Editor can only open files from the current checkout. Use the GitHub link instead.");
+                    return;
+                }
+                const definition = workflowDefinition(snapshot, url.searchParams.get("workflow"));
+                if (!definition) {
+                    res.writeHead(404);
+                    res.end("That workflow is no longer in the list. Refresh it and try again.");
+                    return;
+                }
+                node = { path: join(repo.root, definition.path), label: definition.name };
+            } else {
+                const scan = scanFor(entry.repoPath);
+                repo = scan.repo;
+                node = scan.nodes.find((item) => item.id === url.searchParams.get("id"));
+            }
             const path = editorPathFor(repo, node);
             if (!path) {
                 res.writeHead(404);
@@ -636,8 +668,13 @@ async function startServer(entry) {
                 res.writeHead(opened ? 204 : 403);
                 res.end(opened ? undefined : "Only files inside this checkout can be opened.");
             }).catch((error) => {
-                res.writeHead(error.code === "ENOENT" ? 404 : 500);
-                res.end(`Could not open the file in Editor: ${error.message}`);
+                if (openingWorkflow && error.code === "ENOENT") {
+                    res.writeHead(404);
+                    res.end("This workflow file is not in the current checkout. Use its GitHub link to view the default-branch version.");
+                } else {
+                    res.writeHead(error.code === "ENOENT" ? 404 : 500);
+                    res.end(`Could not open the file in Editor: ${error.message}`);
+                }
             });
             return;
         }

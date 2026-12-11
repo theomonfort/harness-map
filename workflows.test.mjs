@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorkflowService, parseGitHubRemote, workflowIds } from "./workflows.mjs";
+import { createWorkflowService, parseGitHubRemote, workflowDefinition, workflowIds } from "./workflows.mjs";
 
 const repo = { host: "github.example.com", owner: "owner", name: "repo" };
 const base = "repos/owner/repo";
@@ -57,9 +57,23 @@ test("definitions come from the default branch and join Actions by compiled path
     const result = await service.workflows();
     assert.equal(result.workflows.length, 1);
     assert.equal(result.workflows[0].name, "Daily fixes");
+    assert.equal(workflowDefinition(result, "daily").path, ".github/workflows/daily.md");
+    assert.equal(workflowDefinition(result, "unused"), null);
     assert.equal(result.workflows[0].lastRun.number, 4);
     assert.equal(result.workflows[0].lastRun.branch, "feature");
     assert.ok(calls.includes(`${base}/contents/.github/workflows?ref=release%2Fnext`));
+});
+
+test("the Editor source must be a listed Markdown definition at its exact workflow path", () => {
+    const snapshot = { workflows: [
+        { id: "folder/daily", path: ".github/workflows/folder/daily.md" },
+        { id: "../daily", path: ".github/workflows/../daily.md" },
+        { id: "daily", path: ".github/workflows/daily.lock.yml" },
+        { id: "instructions", path: ".github/instructions.md" },
+    ] };
+    for (const id of ["folder/daily", "../daily", "daily", "instructions", ""]) {
+        assert.equal(workflowDefinition(snapshot, id), null);
+    }
 });
 
 test("missing workflow directory is empty, while access failures remain errors", async () => {

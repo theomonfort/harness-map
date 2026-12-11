@@ -62,6 +62,12 @@ export function workflowIds(body) {
     return ids;
 }
 
+export function workflowDefinition(snapshot, id) {
+    if (!id || /[/\\\0]/.test(id)) return null;
+    return snapshot?.workflows.find((workflow) => workflow.id === id &&
+        workflow.path === `.github/workflows/${id}.md`) ?? null;
+}
+
 async function mapLimited(items, callback) {
     const results = new Array(items.length);
     let next = 0;

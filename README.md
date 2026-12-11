@@ -36,8 +36,10 @@ with access to this private repository. No package installation is needed.
   when the runtime reports them.
 - **Agentic Workflows:** See workflows defined on the repository's default
   branch, their latest Actions run across all branches, and how many merged PRs
-  are attributed to each workflow. This tab requires an installed, authenticated
-  `gh` CLI with repository and Actions read access.
+  are attributed to each workflow. Click a workflow name to open its Markdown
+  source from the current checkout in Editor, or use **View on GitHub** for the
+  default-branch version. This tab requires an installed, authenticated `gh`
+  CLI with repository and Actions read access.
 
 ## Agentic Workflows details
 
