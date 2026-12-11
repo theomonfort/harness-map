@@ -558,7 +558,8 @@ async function startServer(entry) {
                     context.snapshot = data;
                     res.end(JSON.stringify({ ...data, root, canOpenInEditor: root === ownRepo.root }));
                 } else {
-                    res.end(JSON.stringify(data));
+                    const { counts, scanned, total, complete, fetchedAt, stale } = data;
+                    res.end(JSON.stringify({ counts, scanned, total, complete, fetchedAt, stale }));
                 }
             }).catch((error) => {
                 res.statusCode = 502;
