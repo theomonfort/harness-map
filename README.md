@@ -1,53 +1,61 @@
 # Harness Map
 
-A user-scoped Copilot canvas that maps a repository's agents, instructions,
-skills, MCP servers, hooks, and extensions. It highlights observed activity in
-the current session and records earlier usage locally.
+A Copilot canvas that shows how a repository customizes Copilot and which
+components were observed in use.
 
-Select a tile to see usage, related components, and the last-modified date
-for file-backed entries. The Copilot Fusion tab shows this session's routing
-decisions and live progress when the runtime reports it.
+## Install and open
 
-The Agentic workflows tab lists GitHub Agentic Workflows from the repository's
-default branch (matching `.github/workflows/*.md` and `*.lock.yml` files).
-Each entry shows its latest Actions run across all branches, including the branch
-and trigger, and the number of merged PRs attributed to it by gh-aw markers.
-It requires an installed, authenticated `gh` CLI with repository and Actions read
-access. GitHub Enterprise hosts are selected from the repository's origin remote.
+You'll need the GitHub Copilot app with canvas support and Git authentication
+with access to this private repository. No package installation is needed.
 
-Workflow data loads only when the tab is opened. Use the search box to filter
-workflows by name, ID, or path; it keeps its own query separate from the
-component search. Use Refresh to fetch new data;
-run snapshots are cached for one minute and merged PR counts for five minutes.
-Counts scan merged PR bodies in this repository, not bot authors or search
-results. Unmarked PRs, PRs in other repositories, and a renamed workflow's former
-ID are excluded. Both current `gh-aw-workflow-id` and legacy combined provenance
-markers are supported. A scan is bounded to 5,000 PRs or about one minute; partial
-counts are explicitly marked as lower bounds, and failed requests show unavailable
-counts rather than zero. No workflow runs, PRs, or repository files are changed.
+1. Clone the extension into your user extensions directory:
 
-## Install
+   ```sh
+   mkdir -p "$HOME/.copilot/extensions"
+   git clone https://github.com/theomonfort/harness-map.git \
+     "$HOME/.copilot/extensions/harness-map"
+   ```
 
-The extension requires a Copilot runtime with canvas support. The runtime
-provides `@microsoft/copilot-sdk`; no package installation is needed.
+   If you set `COPILOT_HOME`, use its `extensions` directory instead. If Harness
+   Map is already installed, see [Maintenance](#maintenance) rather than cloning
+   over it.
 
-On a new machine, authenticate Git with access to this private repository, then:
+2. Restart your Copilot session or reload extensions.
+3. In a Copilot session for the repository you want to inspect, ask Copilot to
+   "Open Harness Map."
 
-```sh
-mkdir -p "$HOME/.copilot/extensions"
-git clone https://github.com/theomonfort/harness-map.git \
-  "$HOME/.copilot/extensions/harness-map"
-```
+## What it does
 
-Do not clone over an existing installation. Preserve its `artifacts` directory
-and review any local changes before updating the source files. Restart the
-Copilot session or reload extensions after changing the implementation.
+- **Harness map:** Browse agents, instructions, skills, MCP servers, hooks, and
+  extensions. Select a tile to see observed usage, related components, and when
+  its source file was last modified, if applicable.
+- **Copilot Fusion:** See this session's routing decisions and live progress
+  when the runtime reports them.
+- **Agentic Workflows:** See workflows defined on the repository's default
+  branch, their latest Actions run across all branches, and how many merged PRs
+  are attributed to each workflow. This tab requires an installed, authenticated
+  `gh` CLI with repository and Actions read access.
 
-The extension starts eagerly so it can observe session events before the canvas
-is opened. An alternate repository can be inspected with the canvas `repoPath`
-input, but live tracking applies only to the session's repository.
+## Agentic Workflows details
+
+The tab detects workflows by matching `.md` and `.lock.yml` files in
+`.github/workflows`. It loads data when opened and uses the repository's `origin`
+remote to select the GitHub host, including GitHub Enterprise hosts. Search by
+name, ID, or path. Use **Refresh** to fetch new data; run snapshots are cached
+for one minute and merged PR counts for five minutes.
+
+Counts come from gh-aw markers in merged PR bodies in this repository, not bot
+authors or search results. Both current `gh-aw-workflow-id` and legacy combined
+provenance markers are supported. Unmarked PRs and a renamed workflow's former
+ID are excluded. Scans are limited to 5,000 PRs or about one minute. Partial
+counts are shown as lower bounds, and failed requests show unavailable counts
+rather than zero. The tab does not modify workflow runs, PRs, or repository files.
 
 ## Local data and tracking limits
+
+The extension starts before the canvas opens so it can observe session events.
+You can map another local repository with the canvas `repoPath` input, but live
+tracking applies only to the session's repository.
 
 Usage history is stored under
 `$COPILOT_HOME/extensions/harness-map/artifacts/usage/` (by default,
@@ -65,7 +73,8 @@ read.
 The development checkout, installed extension, and chezmoi-managed files are
 independent copies. Review differences and preserve local edits before syncing
 changes between them; updates do not propagate automatically. Copy only the
-seven source files, never the `artifacts` directory.
+seven source files and leave the installed `artifacts` directory in place.
+Restart the Copilot session or reload extensions after updating the source.
 
 After updating the installed files, add them to chezmoi individually:
 
