@@ -788,43 +788,55 @@ async function loadWorkflows(refresh = false) {
   if (!sameRoot) workflowSnapshot = workflowPRs = workflowOpen = undefined;
   workflowError = workflowPRError = "";
   renderWorkflows();
-  try {
-    let snapshot = await workflowFetch(`workflows${refresh ? "?refresh=1" : ""}`);
-    if (request !== workflowRequest) return;
+  const checkRoot = (snapshot) => {
     if (snapshot.root !== root) throw new Error("The checkout changed while loading workflows. Refresh the list and try again.");
-    workflowSnapshot = snapshot;
+    return snapshot;
+  };
+  let prsLoad;
+  const loadPRs = () => prsLoad ||= (async () => {
+    workflowPRPending = true;
     renderWorkflows();
-    if (snapshot.stale) {
-      workflowPending = true;
-      renderWorkflows();
-      snapshot = await workflowFetch("workflows?refresh=1");
+    try {
+      let prs = await workflowFetch(`workflow-prs${refresh ? "?refresh=1" : ""}`);
       if (request !== workflowRequest) return;
-      if (snapshot.root !== root) throw new Error("The checkout changed while loading workflows. Refresh the list and try again.");
-      workflowSnapshot = snapshot;
-    }
-    workflowPending = false;
-    if (snapshot.workflows.length) {
-      workflowPRPending = true;
+      workflowPRs = prs;
       renderWorkflows();
-      try {
-        let prs = await workflowFetch(`workflow-prs${refresh ? "?refresh=1" : ""}`);
+      if (prs.stale) {
+        prs = await workflowFetch("workflow-prs?refresh=1");
         if (request !== workflowRequest) return;
         workflowPRs = prs;
+      }
+    } catch (error) {
+      if (request !== workflowRequest) return;
+      workflowPRError = error.message;
+    } finally {
+      if (request === workflowRequest) {
+        workflowPRPending = false;
         renderWorkflows();
-        if (prs.stale) {
-          prs = await workflowFetch("workflow-prs?refresh=1");
-          if (request !== workflowRequest) return;
-          workflowPRs = prs;
-        }
-      } catch (error) {
-        if (request !== workflowRequest) return;
-        workflowPRError = error.message;
       }
     }
+  })();
+  try {
+    const snapshot = checkRoot(await workflowFetch(`workflows${refresh ? "?refresh=1" : ""}`));
+    if (request !== workflowRequest) return;
+    workflowSnapshot = snapshot;
+    // Saved PR counts load alongside the saved workflow list instead of waiting for its refresh.
+    if (snapshot.workflows.length) void loadPRs();
+    if (snapshot.stale) {
+      renderWorkflows();
+      const refreshed = checkRoot(await workflowFetch("workflows?refresh=1"));
+      if (request !== workflowRequest) return;
+      workflowSnapshot = refreshed;
+      if (refreshed.workflows.length) void loadPRs();
+    }
+    workflowPending = false;
+    renderWorkflows();
+    await prsLoad;
   } catch (error) {
     if (request !== workflowRequest) return;
     workflowError = error.message;
   } finally {
+    await prsLoad;
     if (request === workflowRequest) {
       workflowPending = workflowPRPending = false;
       renderWorkflows();
