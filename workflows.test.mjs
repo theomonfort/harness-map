@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkflowService as createService, parseGitHubRemote, workflowDefinition, workflowIds } from "./workflows.mjs";
+import { CACHE_TTL_MS, createWorkflowService as createService, parseGitHubRemote, workflowDefinition, workflowIds } from "./workflows.mjs";
 
 function createWorkflowService(root, options = {}) {
     return createService(root, { cacheDir: null, ...options });
@@ -192,7 +192,7 @@ test("a later page failure or GraphQL missing repository never turns into a zero
     await assert.rejects(missing.mergedPRs(), /did not return/);
 });
 
-test("concurrent loads deduplicate; successful PR cache expires after five minutes and refresh bypasses it", async () => {
+test("concurrent loads deduplicate; successful PR cache expires after one hour and refresh bypasses it", async () => {
     let calls = 0, time = 0;
     const service = createWorkflowService("/repo", { resolve, now: () => time, request: async () => {
         calls++;
@@ -204,7 +204,7 @@ test("concurrent loads deduplicate; successful PR cache expires after five minut
     assert.equal(calls, 1);
     await service.mergedPRs(true);
     assert.equal(calls, 2);
-    time = 300001;
+    time = CACHE_TTL_MS + 1;
     assert.equal((await service.mergedPRs()).stale, true);
     assert.equal(calls, 2);
     await service.mergedPRs(true);
@@ -239,7 +239,12 @@ test("workflow snapshots persist across service restarts and stale data is retur
         assert.equal(initial.workflows[0].name, workflow.name);
         const callsAfterInitialLoad = calls;
 
-        time = 60001;
+        time = CACHE_TTL_MS - 1;
+        const reopened = createService("/repo", { resolve, request, now: () => time, cacheDir });
+        assert.equal((await reopened.workflows()).stale, false);
+        assert.equal(calls, callsAfterInitialLoad);
+
+        time = CACHE_TTL_MS + 1;
         const restarted = createService("/repo", { resolve, request, now: () => time, cacheDir });
         const stale = await restarted.workflows();
         assert.equal(stale.stale, true);

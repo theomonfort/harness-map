@@ -8,6 +8,7 @@ import { COPILOT_HOME } from "./scan.mjs";
 const exec = promisify(execFile);
 const DEFAULT_CACHE_DIR = join(COPILOT_HOME, "extensions", "harness-map", "artifacts", "workflows");
 const CACHE_VERSION = 3;
+export const CACHE_TTL_MS = 60 * 60 * 1000;
 const MERGED_PRS = `query($owner:String!,$name:String!,$after:String) {
   repository(owner:$owner,name:$name) {
     pullRequests(states:MERGED,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}) {
@@ -168,7 +169,7 @@ export function createWorkflowService(root, {
     }
     return {
         workflows(refresh = false) {
-            return cached("workflows", 60000, refresh, async () => {
+            return cached("workflows", CACHE_TTL_MS, refresh, async () => {
                 const repo = await repository();
                 const base = `repos/${repo.owner}/${repo.name}`;
                 const metadata = await request(repo, base);
@@ -221,7 +222,7 @@ export function createWorkflowService(root, {
             });
         },
         mergedPRs(refresh = false) {
-            return cached("prs", 300000, refresh, async () => {
+            return cached("prs", CACHE_TTL_MS, refresh, async () => {
                 const repo = await repository();
                 const previous = cache.get("prs")?.data;
                 const resume = previous?.complete === false && previous.cursor ? previous : null;

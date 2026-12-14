@@ -80,7 +80,9 @@ rather than zero. The tab does not modify workflow runs, PRs, or repository file
 Workflow snapshots and PR attribution are cached per repository under
 `$COPILOT_HOME/extensions/harness-map/artifacts/workflows/` (by default,
 `~/.copilot/extensions/harness-map/artifacts/workflows/`). Cached data appears
-immediately and refreshes in the background when stale. Interrupted PR scans
+immediately and is reused for one hour, so reopening the tab does not refetch
+it. After that it refreshes in the background, and **Refresh** always fetches
+fresh data. Interrupted PR scans
 resume from their saved cursor, and later refreshes only scan recently updated
 merged PRs rather than the full history.
 
