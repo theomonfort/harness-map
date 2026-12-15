@@ -47,6 +47,8 @@ h1 a span { color: var(--muted); font-weight: 500; }
 .subtabs { background: transparent; border-style: dashed; }
 .subtabs .tab { padding: 3px 9px; font-size: 11px; }
 .search { width: 220px; max-width: 100%; min-width: 0; }
+/* Keeps the header height constant when a tab has no search or filters. */
+.reserved { visibility: hidden; }
 .search input { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; }
 .legend { display: none; }
 .legend span { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
@@ -286,7 +288,7 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <span><i class="earlier"></i>Earlier</span>
     </div>
   </div>
-  <div id="sources" role="group" aria-label="Inventory sources" hidden></div>
+  <div id="sources" role="group" aria-label="Inventory sources"></div>
   <p class="architecture-status" id="architecture-status" role="status" hidden></p>
 </header>
 <p id="err" role="alert" hidden></p>
@@ -1006,7 +1008,7 @@ function cloudHtml(snap) {
     <div class="cloud-card"><h3>Repo context in checkout</h3><strong>${contextLine("instruction", "instruction file")}</strong><p>${contextLine("agent", "custom agent")}, ${contextLine("skill", "skill")}, ${contextLine("hook", "hook")}. The cloud agent reads these from its branch.</p></div>
   </div>`;
   if (snap.sessionsError) return `${setup}<p class="workflow-notice">${esc(snap.sessionsError)}</p>`;
-  if (!snap.sessions.length) return `${setup}<p class="empty">No cloud agent sessions found in the latest ${snap.prsScanned} Copilot pull requests.</p>`;
+  if (!snap.sessions.length) return `${setup}<p class="empty">${snap.prsScanned ? `No cloud agent sessions found in the latest ${snap.prsScanned} Copilot pull requests.` : "The Copilot cloud agent has not opened any pull requests in this repository yet."}</p>`;
   const sessionsNote = `<p class="summary"><span><strong>${parsed.length} sessions analyzed</strong> / ${snap.sessionsFound} found in ${snap.prsScanned} Copilot PRs${snap.sessions.length < snap.sessionsFound ? ` / latest ${snap.sessions.length} kept` : ""}${parsed.length < snap.sessions.length ? ` / ${snap.sessions.length - parsed.length} without logs` : ""}</span></p>`;
   const servers = new Map();
   for (const session of parsed) {
@@ -1100,9 +1102,9 @@ function render() {
   document.querySelectorAll("[data-section]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.section === section)));
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
   document.getElementById("harness-views").hidden = section !== "harness";
-  document.getElementById("sources").hidden = mode !== "inventory";
+  document.getElementById("sources").classList.toggle("reserved", mode !== "inventory");
   for (const element of [board, document.querySelector(".summary"), document.querySelector(".legend")]) element.hidden = separateView;
-  document.querySelector(".search").hidden = fusionView || cloudView;
+  document.querySelector(".search").classList.toggle("reserved", fusionView || cloudView);
   const search = document.getElementById("search");
   const searchLabel = workflowsView ? "Find a workflow" : "Find a component";
   if (search.placeholder !== `${searchLabel}...`) {
