@@ -35,9 +35,10 @@ installation is needed.
   to open a Markdown file from the current checkout in a separate canvas.
   Other files show their path without an inline preview.
 - **Repository architecture:** If the mapped checkout has
-  `.github/architecture/index.html`, an **Architecture** button opens it in a
-  separate, read-only canvas in one click. It is a visual document for people,
-  kept separate from agent instructions and usage tracking.
+  `.github/architecture/index.html`, the **Architecture** button next to the
+  repository name opens it in a separate, read-only canvas in one click. It is a
+  visual document for people, kept separate from agent instructions and usage
+  tracking.
 - **Copilot Fusion:** See this session's routing decisions and live progress
   when the runtime reports them.
 - **Agentic Workflows:** See workflows defined on the repository's default
