@@ -10,7 +10,7 @@ import { join, dirname, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, norm } from "./scan.mjs";
-import { loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
+import { currentHarness, loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
 import { createWorkflowService, parseGitHubRemote, workflowDefinition } from "./workflows.mjs";
@@ -466,14 +466,8 @@ function buildState(repoPath) {
     const extensionIds = scan.nodes.filter((n) => n.kind === "extension" && isCopilotComponent(n)).map((n) => n.id);
     migrateExtensionUsage(history, extensionIds);
     if (isOwn && usage) migrateExtensionUsage(usage, extensionIds);
-    const known = new Set(scan.nodes.map((n) => n.id));
-    const extras = { ...history.extraNodes, ...(isOwn && usage ? usage.extraNodes : {}) };
-    for (const [id, n] of Object.entries(extras)) {
-        if (!known.has(id)) {
-            scan.nodes.push({ ...n, sources: [n.source], meta: {} });
-            known.add(id);
-        }
-    }
+    const current = currentHarness(scan.nodes, history, isOwn && usage ? usage.extraNodes : {});
+    scan.nodes = current.nodes;
     let architecture = null, architectureError = null;
     try {
         architecture = architectureDocument(scan.repo.root);
@@ -502,7 +496,7 @@ function buildState(repoPath) {
                   edges: usage?.edges || {},
               }
             : { tracking: false, running: [], turn: [], turnUsage: [], nodes: {}, edges: {} },
-        history: { sessions: history.sessions, nodes: history.nodes, edges: history.edges },
+        history: current.history,
     };
 }
 
@@ -762,7 +756,7 @@ async function startServer(entry) {
 function summarize(state) {
     const label = (id) => state.nodes.find((n) => n.id === id)?.label || id;
     const byKind = {};
-    for (const n of state.nodes) (byKind[n.kind] ||= []).push(`${n.label} [${n.source}${n.plugin ? `:${n.plugin}` : ""}]`);
+    for (const n of state.nodes) if (!n.runtimeOnly) (byKind[n.kind] ||= []).push(`${n.label} [${n.source}${n.plugin ? `:${n.plugin}` : ""}]`);
     return {
         repo: state.repo,
         architecture: state.architecture,
@@ -770,6 +764,7 @@ function summarize(state) {
         tracking: state.live.tracking,
         counts: Object.fromEntries(Object.entries(byKind).map(([k, v]) => [k, v.length])),
         nodes: byKind,
+        runtimeOnlyThisSession: state.nodes.filter((n) => n.runtimeOnly).map((n) => `${n.label} [${n.kind}]`),
         staticEdges: state.edges.map((e) => `${e.from} -> ${e.to} (${e.why})`),
         runningNow: state.live.running.map(label),
         usedThisTurn: state.live.turn.filter((x) => !x.includes("|")).map(label),

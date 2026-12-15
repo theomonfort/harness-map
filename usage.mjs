@@ -34,6 +34,28 @@ export function saveSessionUsage(repo, usage) {
     renameSync(tmp, file);
 }
 
+// The inventory is the current scan. Runtime-only nodes from this session are kept
+// (flagged) for activity views; past sessions' extra nodes and history entries for
+// components that no longer exist are left out of the state but stay on disk.
+export function currentHarness(scanNodes, history, sessionExtras = {}) {
+    const current = new Set(scanNodes.map((n) => n.id));
+    const nodes = [...scanNodes];
+    const known = new Set(current);
+    for (const [id, n] of Object.entries(sessionExtras)) {
+        if (known.has(id)) continue;
+        nodes.push({ ...n, sources: [n.source], meta: {}, runtimeOnly: true });
+        known.add(id);
+    }
+    return {
+        nodes,
+        history: {
+            sessions: history.sessions,
+            nodes: Object.fromEntries(Object.entries(history.nodes).filter(([id]) => current.has(id))),
+            edges: Object.fromEntries(Object.entries(history.edges).filter(([key]) => key.split("|").every((id) => current.has(id)))),
+        },
+    };
+}
+
 // Merge every other session's usage for this repo.
 export function loadHistory(repo, excludeSessionId) {
     const history = { sessions: 0, nodes: {}, edges: {}, extraNodes: {} };

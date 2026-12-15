@@ -387,6 +387,7 @@ async function openArchitecture() {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tileFor = (id) => document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`);
 const nodeFor = (id) => state.nodes.find((node) => node.id === id);
+const inInventory = (id) => { const node = nodeFor(id); return !!node && !node.runtimeOnly; };
 const inContext = (n) => !!state.live.inContext?.includes(n.id);
 const isMatch = (n) => !!state.live.matchingInstructions?.includes(n.id);
 function observedCount(n) {
@@ -415,7 +416,7 @@ function visible(n) {
   if (n.kind === "session" && mode !== "turn") return true;
   const included = mode === "turn" ? usedThisTurn(n.id)
     : mode === "activity" ? hasActivity(n) || inContext(n) || isMatch(n)
-    : sources[n.source] !== false && (!harnessesOf(n).length || harnessesOf(n).some((h) => sources[`h:${h}`] !== false));
+    : !n.runtimeOnly && sources[n.source] !== false && (!harnessesOf(n).length || harnessesOf(n).some((h) => sources[`h:${h}`] !== false));
   return included && (!query || `${n.label} ${n.source} ${n.plugin || ""} ${n.path || ""} ${KIND_LABEL[n.kind]} ${harnessLabels(n).join(" ")}`.toLowerCase().includes(query));
 }
 function edgeList() {
@@ -432,7 +433,8 @@ function edgeList() {
   }
   for (const key of state.live.turn) if (key.includes("|")) put(...key.split("|"), "turn");
   for (const key of state.live.runningEdges || []) put(...key.split("|"), "run");
-  return [...edges.values()];
+  const all = [...edges.values()];
+  return mode === "inventory" ? all.filter((edge) => inInventory(edge.from) && inInventory(edge.to)) : all;
 }
 function viewEdges({ includeSessionHistory = false } = {}) {
   const edges = edgeList();
@@ -495,7 +497,7 @@ function tileHtml(n, edges) {
   </button>`;
 }
 function groupHtml(group, edges) {
-  const all = state.nodes.filter((n) => group.kinds.includes(n.kind));
+  const all = state.nodes.filter((n) => group.kinds.includes(n.kind) && (mode !== "inventory" || !n.runtimeOnly));
   const nodes = all.filter(visible).sort((a, b) => group.kinds.indexOf(a.kind) - group.kinds.indexOf(b.kind) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
   if (mode === "turn" && !nodes.length) return "";
   return `<section class="panel" data-group="${group.key}" aria-labelledby="heading-${group.key}">
@@ -941,7 +943,7 @@ function render() {
   const turnView = mode === "turn";
   const turnNodes = turnView ? state.nodes.filter((n) => usedThisTurn(n.id)) : [];
   let detailLostFocus = false;
-  if (turnView && selectedId && !usedThisTurn(selectedId)) {
+  if (selectedId && (turnView ? !usedThisTurn(selectedId) : mode === "inventory" && nodeFor(selectedId)?.runtimeOnly)) {
     detailLostFocus = document.getElementById("detail").contains(document.activeElement);
     closeDetail(false);
   }
@@ -949,7 +951,7 @@ function render() {
   const focusId = document.activeElement?.closest?.(".tile")?.dataset.id;
   const scroll = { x: window.scrollX, y: window.scrollY };
   document.getElementById("branch").textContent = state.repo.branch || "";
-  const components = state.nodes.filter((n) => n.kind !== "session");
+  const components = state.nodes.filter((n) => n.kind !== "session" && (mode !== "inventory" || !n.runtimeOnly));
   const shown = components.filter(visible).length;
   const used = components.filter(hasActivity).length;
   document.getElementById("overview").innerHTML = turnView
@@ -1010,7 +1012,7 @@ function relationHtml(title, edges, direction) {
 const pluginsOf = (m) => [...new Set([m.plugin, ...(m.shadowed || []).map((s) => s.plugin)].filter(Boolean))];
 function pluginHtml(n) {
   return pluginsOf(n).map((plugin) => {
-    const siblings = state.nodes.filter((m) => m.id !== n.id && pluginsOf(m).includes(plugin))
+    const siblings = state.nodes.filter((m) => m.id !== n.id && pluginsOf(m).includes(plugin) && (mode !== "inventory" || !m.runtimeOnly))
       .sort((a, b) => (observedCount(b) > 0) - (observedCount(a) > 0) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label));
     return `<div class="relations"><h3>Also in plugin ${esc(plugin)} (${siblings.length})</h3>${siblings.length ? siblings.map((m) => {
       const count = observedCount(m);

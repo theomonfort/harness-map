@@ -10,6 +10,7 @@
 !scan.test.mjs
 !ui.html
 !usage.mjs
+!usage.test.mjs
 !workflows.mjs
 !workflows.test.mjs
 !.github/
