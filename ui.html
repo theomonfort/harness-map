@@ -240,12 +240,6 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 .cloud-warn, .workflow-table .workflow-count.cloud-warn { color: var(--orange); }
 #cloud-body > .summary { margin-top: 12px; }
 #cloud h2.cloud-sub { margin: 18px 0 0; font-size: 12px; }
-@media (min-width: 1050px) {
-  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; }
-  .heading { justify-content: flex-start; gap: 12px; }
-  .toolbar { margin-top: 0; }
-  #sources { grid-column: 1 / -1; }
-}
 @media (max-width: 899px) {
   .resources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .legend { display: none; }
