@@ -56,7 +56,8 @@ h1 a span { color: var(--muted); font-weight: 500; }
 .legend .running { background: var(--green); }
 .legend .context { background: transparent; border: 1px solid var(--muted); }
 .legend .earlier { background: var(--purple); }
-#sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+#sources:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
 .source-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
 .source-filter { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); padding: 3px 8px; font-size: 11px; }
 .source-filter[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
@@ -264,7 +265,6 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
   <div class="heading">
     <h1 id="repo">Harness Map</h1>
     <div class="heading-actions">
-      <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
       <button class="architecture-open" id="open-architecture" type="button" aria-label="Open repository architecture in a separate canvas" hidden>Architecture &#8599;</button>
       <span class="live" id="live">Connecting...</span>
     </div>
@@ -288,7 +288,10 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <span><i class="earlier"></i>Earlier</span>
     </div>
   </div>
-  <div id="sources" role="group" aria-label="Inventory sources"></div>
+  <div class="filter-row">
+    <div id="sources" role="group" aria-label="Inventory sources"></div>
+    <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
+  </div>
   <p class="architecture-status" id="architecture-status" role="status" hidden></p>
 </header>
 <p id="err" role="alert" hidden></p>
@@ -1102,7 +1105,7 @@ function render() {
   document.querySelectorAll("[data-section]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.section === section)));
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
   document.getElementById("harness-views").hidden = section !== "harness";
-  document.getElementById("sources").classList.toggle("reserved", mode !== "inventory");
+  document.getElementById("sources").hidden = mode !== "inventory";
   for (const element of [board, document.querySelector(".summary"), document.querySelector(".legend")]) element.hidden = separateView;
   document.querySelector(".search").classList.toggle("reserved", fusionView || cloudView);
   const search = document.getElementById("search");
