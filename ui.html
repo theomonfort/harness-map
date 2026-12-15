@@ -46,7 +46,7 @@ h1 a span { color: var(--muted); font-weight: 500; }
 .tab[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px #00000014; font-weight: 600; }
 .subtabs { background: transparent; border-style: dashed; }
 .subtabs .tab { padding: 3px 9px; font-size: 11px; }
-.search { margin-left: auto; width: clamp(150px, 24%, 240px); min-width: 0; }
+.search { width: 220px; max-width: 100%; min-width: 0; }
 .search input { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; }
 .legend { display: none; }
 .legend span { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
@@ -244,7 +244,6 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
   header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; }
   .heading { justify-content: flex-start; gap: 12px; }
   .toolbar { margin-top: 0; }
-  .search { width: 170px; }
   #sources { grid-column: 1 / -1; }
 }
 @media (max-width: 899px) {
@@ -269,6 +268,7 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
   <div class="heading">
     <h1 id="repo">Harness Map</h1>
     <div class="heading-actions">
+      <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
       <button class="architecture-open" id="open-architecture" type="button" aria-label="Open repository architecture in a separate canvas" hidden>Architecture &#8599;</button>
       <span class="live" id="live">Connecting...</span>
     </div>
@@ -291,7 +291,6 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <span><i class="context"></i>Context only</span>
       <span><i class="earlier"></i>Earlier</span>
     </div>
-    <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
   </div>
   <div id="sources" role="group" aria-label="Inventory sources" hidden></div>
   <p class="architecture-status" id="architecture-status" role="status" hidden></p>
