@@ -28,12 +28,18 @@ installation is needed.
 
 - **Repository link:** The repository name in the header links to the
   repository on GitHub when its `origin` remote is a GitHub URL.
-- **Harness map:** Browse agents, instructions, skills, commands, MCP servers,
+- **Local Harness:** Browse agents, instructions, skills, commands, MCP servers,
   hooks, and extensions. Inventory includes configurations for Copilot,
   Claude Code, Gemini CLI, Codex, Cursor, and Windsurf. Filter by tool or select
   a tile for usage, connections, and the source path. Use **Open in Editor**
   to open a Markdown file from the current checkout in a separate canvas.
   Other files show their path without an inline preview.
+- **Cloud Agent Harness:** Check what the Copilot cloud agent gets for this
+  repository and what it actually used. See the setup steps file, the
+  `copilot` environment's `COPILOT_MCP_*` secret names, and the repo context in
+  the checkout. Recent sessions show which MCP servers started (and how many
+  tools they exposed), MCP tool calls per server, skills invoked or read, and
+  subagent delegations. See [Cloud Agent Harness details](#cloud-agent-harness-details).
 - **Repository architecture:** If the mapped checkout has
   `.github/architecture/index.html`, an **Architecture** button opens it in a
   separate, read-only canvas in one click. It is a visual document for people,
@@ -85,6 +91,25 @@ it. After that it refreshes in the background, and **Refresh** always fetches
 fresh data. Interrupted PR scans
 resume from their saved cursor, and later refreshes only scan recently updated
 merged PRs rather than the full history.
+
+## Cloud Agent Harness details
+
+Sessions come from the 10 most recently updated pull requests authored by the
+Copilot cloud agent (`app/copilot-swe-agent`) in this repository. Up to 15 of
+their latest sessions are analyzed through the Copilot API that `gh agent-task`
+uses, with the `gh` CLI's token. Sessions started on PRs opened by someone else
+are not included. Session logs are only available for github.com repositories.
+
+MCP servers for the cloud agent are configured in repository settings, which
+the API does not expose. The tab links to those settings and treats a server's
+startup in a session as the evidence that it works. Skills count as used when
+the agent calls the `skill` tool or reads a `skills/<name>/SKILL.md` file.
+"Not observed" only covers the analyzed sessions.
+
+Only parsed names and counts are cached, never raw logs or tokens, under
+`$COPILOT_HOME/extensions/harness-map/artifacts/cloud-agent/`. Data is reused
+for one hour, finished sessions are not downloaded again, and **Refresh**
+always fetches fresh data.
 
 ## Local data and tracking limits
 

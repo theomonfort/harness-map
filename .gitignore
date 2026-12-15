@@ -3,6 +3,8 @@
 !README.md
 !architecture.mjs
 !architecture.test.mjs
+!cloud.mjs
+!cloud.test.mjs
 !extension.mjs
 !fusion.mjs
 !instructions.mjs
