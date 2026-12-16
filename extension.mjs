@@ -14,6 +14,7 @@ import { currentHarness, loadHistory, loadSessionUsage, saveSessionUsage } from 
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
 import { createWorkflowService, parseGitHubRemote, workflowDefinition } from "./workflows.mjs";
+import { createCloudAgentService } from "./cloud.mjs";
 import { architectureDocument, startArchitectureServer } from "./architecture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -558,6 +559,7 @@ async function startServer(entry) {
         if (!workflowServices.has(root)) workflowServices.set(root, { service: createWorkflowService(root) });
         return workflowServices.get(root);
     }
+    const cloudServices = new Map();
     const server = createServer((req, res) => {
         const url = new URL(req.url, "http://127.0.0.1");
         if (["/events", "/state"].includes(url.pathname) && req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
@@ -591,6 +593,25 @@ async function startServer(entry) {
                 res.statusCode = 502;
                 res.end(JSON.stringify({ error: error.message }));
             });
+            return;
+        }
+        if (url.pathname === "/cloud-agent" && req.method === "GET") {
+            if (req.headers.host !== `127.0.0.1:${req.socket.localPort}`) {
+                res.writeHead(403);
+                res.end();
+                return;
+            }
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            const { root } = resolveRepo(entry.repoPath || sessionCwd);
+            if (!cloudServices.has(root)) cloudServices.set(root, createCloudAgentService(root));
+            cloudServices.get(root).snapshot(url.searchParams.get("refresh") === "1")
+                .then((data) => res.end(JSON.stringify({ ...data, root })))
+                .catch((error) => {
+                    res.statusCode = 502;
+                    res.end(JSON.stringify({ error: error.message }));
+                });
             return;
         }
         if (url.pathname === "/events") {
@@ -789,7 +810,7 @@ const session = await joinSession({
             createCanvas({
                 id: "harness-map",
                 displayName: "Harness Map",
-                description: "Map a repo's agent harnesses, follow Copilot usage and Fusion routes, and view Agentic Workflows.",
+                description: "Map a repo's agent harnesses, follow Copilot usage and Fusion routes, check the cloud agent harness, and view Agentic Workflows.",
                 inputSchema: {
                     type: "object",
                     properties: {

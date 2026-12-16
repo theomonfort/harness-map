@@ -46,7 +46,9 @@ h1 a span { color: var(--muted); font-weight: 500; }
 .tab[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px #00000014; font-weight: 600; }
 .subtabs { background: transparent; border-style: dashed; }
 .subtabs .tab { padding: 3px 9px; font-size: 11px; }
-.search { margin-left: auto; width: clamp(150px, 24%, 240px); min-width: 0; }
+.search { width: 220px; max-width: 100%; min-width: 0; }
+/* Keeps the header height constant when a tab has no search or filters. */
+.reserved { visibility: hidden; }
 .search input { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font-size: 12px; }
 .legend { display: none; }
 .legend span { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
@@ -54,7 +56,8 @@ h1 a span { color: var(--muted); font-weight: 500; }
 .legend .running { background: var(--green); }
 .legend .context { background: transparent; border: 1px solid var(--muted); }
 .legend .earlier { background: var(--purple); }
-#sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+#sources:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
 .source-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
 .source-filter { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); padding: 3px 8px; font-size: 11px; }
 .source-filter[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
@@ -228,13 +231,18 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 .workflow-table .workflow-count { text-align: right; white-space: nowrap; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--green); }
 .workflow-table .workflow-count small { font-size: 10px; font-weight: normal; }
 .workflow-notice { color: var(--orange); font-size: 11px; }
-@media (min-width: 1050px) {
-  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; }
-  .heading { justify-content: flex-start; gap: 12px; }
-  .toolbar { margin-top: 0; }
-  .search { width: 170px; }
-  #sources { grid-column: 1 / -1; }
-}
+.cloud-setup { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 12px; }
+.cloud-card { border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; background: var(--bg); min-width: 0; }
+.cloud-card h3 { margin: 0 0 4px; font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.cloud-card strong { display: block; font-size: 12px; }
+.cloud-card p { margin: 4px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.cloud-card a, #cloud a { color: var(--blue); text-decoration: none; }
+.cloud-card a:hover, #cloud a:hover { text-decoration: underline; }
+.cloud-card code, .workflow-table code { font: 11px var(--font-mono, ui-monospace, monospace); }
+.cloud-ok { color: var(--green); }
+.cloud-warn, .workflow-table .workflow-count.cloud-warn { color: var(--orange); }
+#cloud-body > .summary { margin-top: 12px; }
+#cloud h2.cloud-sub { margin: 18px 0 0; font-size: 12px; }
 @media (max-width: 899px) {
   .resources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .legend { display: none; }
@@ -263,7 +271,8 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
   </div>
   <div class="toolbar">
     <div class="tabs" aria-label="Section">
-      <button class="tab" data-section="harness" aria-pressed="true">Harness</button>
+      <button class="tab" data-section="harness" aria-pressed="true">Local Harness</button>
+      <button class="tab" data-section="cloud" aria-pressed="false" aria-controls="cloud">Cloud Agent Harness</button>
       <button class="tab" data-section="workflows" aria-pressed="false" aria-controls="workflows">Agentic Workflows</button>
       <button class="tab" data-section="fusion" aria-pressed="false" aria-controls="fusion">Copilot Fusion</button>
     </div>
@@ -278,9 +287,11 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
       <span><i class="context"></i>Context only</span>
       <span><i class="earlier"></i>Earlier</span>
     </div>
+  </div>
+  <div class="filter-row">
+    <div id="sources" role="group" aria-label="Inventory sources"></div>
     <label class="search"><span class="sr-only" id="search-label">Find a component</span><input id="search" type="search" placeholder="Find a component..." autocomplete="off" /></label>
   </div>
-  <div id="sources" role="group" aria-label="Inventory sources" hidden></div>
   <p class="architecture-status" id="architecture-status" role="status" hidden></p>
 </header>
 <p id="err" role="alert" hidden></p>
@@ -301,6 +312,19 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
     <div id="workflows-list"></div>
     <p class="workflow-notice" id="workflows-pr-status" role="status" hidden></p>
     <p class="footnote">Merged PRs are attributed by gh-aw workflow markers in PR bodies, in this repository only. PRs without these markers, or created in other repositories, are not counted. Renamed workflows have separate histories.</p>
+  </section>
+  <section id="cloud" aria-labelledby="cloud-title" hidden>
+    <div class="workflow-head">
+      <div>
+        <h2 id="cloud-title">Cloud agent harness</h2>
+        <p>What the Copilot cloud agent gets for this repository, and what it was observed using in recent sessions.</p>
+        <p id="cloud-meta"></p>
+      </div>
+      <button class="fusion-button" id="cloud-refresh" type="button">Refresh</button>
+    </div>
+    <p class="empty" id="cloud-status" role="status"></p>
+    <div id="cloud-body"></div>
+    <p class="footnote">Sessions come from the latest pull requests opened by the Copilot cloud agent in this repository, read through the same API as <code>gh agent-task</code>. Usage is parsed from session logs: MCP startup results, tool calls, <code>skill</code> calls and <code>SKILL.md</code> reads. "Not observed" only covers the sampled sessions. MCP servers are configured in repository settings, which the API does not expose, so startup in a session is the evidence that a server works.</p>
   </section>
   <section class="fusion-console" id="fusion" aria-labelledby="fusion-title" hidden>
     <div class="fusion-head">
@@ -912,23 +936,178 @@ function renderWorkflows() {
     renderedWorkflows = html;
   }
 }
+let cloudSnapshot, cloudError = "", cloudPending = false, cloudRoot, cloudRequest = 0, renderedCloud;
+function cloudLink(url, label) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" && parsed.host === "github.com" && !parsed.username && !parsed.password) {
+      return `<a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+    }
+  } catch { /* Missing links are rendered as text. */ }
+  return esc(label);
+}
+async function loadCloud(refresh = false) {
+  const root = state.repo.root;
+  if (cloudRoot === root && (cloudPending || (!refresh && (cloudSnapshot || cloudError)))) return;
+  if (cloudRoot !== root) cloudSnapshot = undefined;
+  cloudRoot = root;
+  const request = ++cloudRequest;
+  cloudPending = true;
+  cloudError = "";
+  renderCloud();
+  try {
+    let snapshot = await workflowFetch(`cloud-agent${refresh ? "?refresh=1" : ""}`);
+    if (request !== cloudRequest) return;
+    cloudSnapshot = snapshot;
+    if (snapshot.stale) {
+      renderCloud();
+      snapshot = await workflowFetch("cloud-agent?refresh=1");
+      if (request !== cloudRequest) return;
+      cloudSnapshot = snapshot;
+    }
+  } catch (error) {
+    if (request === cloudRequest) cloudError = error.message;
+  } finally {
+    if (request === cloudRequest) {
+      cloudPending = false;
+      renderCloud();
+    }
+  }
+}
+function cloudContext() {
+  const repoNodes = (state?.nodes || []).filter((n) => n.source === "repo" && !n.runtimeOnly &&
+    harnessesOf(n).some((h) => h === "copilot" || h === "shared"));
+  return Object.fromEntries(["instruction", "agent", "skill", "hook"].map((kind) => [kind, repoNodes.filter((n) => n.kind === kind)]));
+}
+function renderCloud() {
+  document.getElementById("cloud-refresh").disabled = cloudPending;
+  const snap = cloudSnapshot;
+  document.getElementById("cloud-meta").textContent = snap ? `${snap.host}/${snap.repo} / Updated ${new Date(snap.fetchedAt).toLocaleString()}` : "";
+  const status = document.getElementById("cloud-status");
+  status.textContent = cloudError || (cloudPending ? snap ? "Refreshing cloud agent sessions..." : "Loading cloud agent sessions..." : "");
+  status.classList.toggle("workflow-notice", !!cloudError);
+  const html = snap ? cloudHtml(snap) : "";
+  if (renderedCloud !== html) {
+    document.getElementById("cloud-body").innerHTML = html;
+    renderedCloud = html;
+  }
+}
+function cloudHtml(snap) {
+  const context = cloudContext();
+  const parsed = snap.sessions.filter((session) => !session.error);
+  const env = snap.environment || {};
+  const secrets = env.secrets?.names || [];
+  const mcpSecrets = secrets.filter((name) => name.startsWith("COPILOT_MCP_"));
+  const envText = env.secrets?.status === "ok"
+    ? `<strong>${secrets.length} secret${secrets.length === 1 ? "" : "s"}, ${(env.variables?.names || []).length} variable${(env.variables?.names || []).length === 1 ? "" : "s"}</strong><p>${mcpSecrets.length ? `MCP secrets: ${mcpSecrets.map((name) => `<code>${esc(name)}</code>`).join(", ")}` : "No <code>COPILOT_MCP_*</code> secrets."}</p>`
+    : env.secrets?.status === "not_found" ? `<strong>Not found</strong><p>No <code>copilot</code> environment, or it is not visible to you. MCP servers that need secrets read them from it.</p>`
+    : `<strong>Not visible</strong><p>Your GitHub access cannot read the <code>copilot</code> environment.</p>`;
+  const contextLine = (kind, label) => `${context[kind].length} ${label}${context[kind].length === 1 ? "" : "s"}`;
+  const settingsUrl = `https://${snap.host}/${snap.repo}/settings/copilot/coding_agent`;
+  const setup = `<div class="cloud-setup">
+    <div class="cloud-card"><h3>Setup steps</h3><strong class="${snap.setupSteps ? "cloud-ok" : ""}">${snap.setupSteps ? "Found" : "Not in this checkout"}</strong><p><code>.github/workflows/copilot-setup-steps.yml</code> ${snap.setupSteps ? "installs tools before the agent starts." : "is optional. Add it to preinstall dependencies or MCP server runtimes."}</p></div>
+    <div class="cloud-card"><h3>MCP configuration</h3><strong>Repository settings</strong><p>${snap.host === "github.com" ? cloudLink(settingsUrl, "Open Copilot cloud agent settings") : "Copilot cloud agent settings"}. Startup results from sessions are below.</p></div>
+    <div class="cloud-card"><h3>copilot environment</h3>${envText}</div>
+    <div class="cloud-card"><h3>Repo context in checkout</h3><strong>${contextLine("instruction", "instruction file")}</strong><p>${contextLine("agent", "custom agent")}, ${contextLine("skill", "skill")}, ${contextLine("hook", "hook")}. The cloud agent reads these from its branch.</p></div>
+  </div>`;
+  if (snap.sessionsError) return `${setup}<p class="workflow-notice">${esc(snap.sessionsError)}</p>`;
+  if (!snap.sessions.length) return `${setup}<p class="empty">${snap.prsScanned ? `No cloud agent sessions found in the latest ${snap.prsScanned} Copilot pull requests.` : "The Copilot cloud agent has not opened any pull requests in this repository yet."}</p>`;
+  const sessionsNote = `<p class="summary"><span><strong>${parsed.length} sessions analyzed</strong> / ${snap.sessionsFound} found in ${snap.prsScanned} Copilot PRs${snap.sessions.length < snap.sessionsFound ? ` / latest ${snap.sessions.length} kept` : ""}${parsed.length < snap.sessions.length ? ` / ${snap.sessions.length - parsed.length} without logs` : ""}</span></p>`;
+  const servers = new Map();
+  for (const session of parsed) {
+    for (const server of session.mcp) {
+      const entry = servers.get(server.name) || { name: server.name, latest: server, started: 0, failed: 0, unknown: 0, seen: 0, calls: 0, usedIn: 0 };
+      entry.seen++;
+      entry[server.status === "started" ? "started" : server.status === "failed" ? "failed" : "unknown"]++;
+      servers.set(server.name, entry);
+    }
+    for (const [name, count] of Object.entries(session.mcpCalls || {})) {
+      const entry = servers.get(name);
+      if (entry) { entry.calls += count; entry.usedIn++; }
+    }
+  }
+  const statusTag = (server) => {
+    const tone = server.status === "started" ? "completed" : server.status === "failed" ? "issue" : "";
+    const label = server.status === "started" ? `Started${server.tools != null ? `, ${server.tools} tools` : ""}` : server.status === "failed" ? "Failed to start" : "Result not logged";
+    return `<span class="fusion-outcome" data-state="${tone}">${esc(label)}</span>`;
+  };
+  const mcpTable = servers.size ? `<div class="workflow-table-wrap"><table class="workflow-table">
+    <thead><tr><th scope="col">MCP server</th><th scope="col">Latest startup</th><th scope="col">Started</th><th scope="col">Tool calls</th></tr></thead>
+    <tbody>${[...servers.values()].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name)).map((server) => `<tr>
+      <td><strong>${esc(server.name)}</strong>${server.name === "github-mcp-server" || server.name === "playwright" || server.name === "runtime-tools" ? "<small>Built in</small>" : "<small>Repository configured</small>"}</td>
+      <td>${statusTag(server.latest)}</td>
+      <td class="${server.failed ? "cloud-warn" : ""}">${server.started} of ${server.seen}${server.failed ? `<small>${server.failed} failed</small>` : ""}</td>
+      <td class="workflow-count">${server.calls.toLocaleString()}<small>${server.usedIn ? `in ${server.usedIn} session${server.usedIn === 1 ? "" : "s"}` : "not observed"}</small></td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="empty">No MCP server startup was recorded in the analyzed sessions.</p>`;
+  const skills = new Map(context.skill.map((n) => [n.name, { name: n.name, inRepo: true, invoked: 0, read: 0 }]));
+  for (const session of parsed) {
+    for (const skill of session.skills || []) {
+      const entry = skills.get(skill.name) || { name: skill.name, inRepo: false, invoked: 0, read: 0 };
+      entry[skill.how === "invoked" ? "invoked" : "read"]++;
+      skills.set(skill.name, entry);
+    }
+  }
+  const skillsTable = skills.size ? `<div class="workflow-table-wrap"><table class="workflow-table">
+    <thead><tr><th scope="col">Skill</th><th scope="col">Source</th><th scope="col">Sessions</th></tr></thead>
+    <tbody>${[...skills.values()].sort((a, b) => (b.invoked + b.read) - (a.invoked + a.read) || a.name.localeCompare(b.name)).map((skill) => {
+      const used = skill.invoked + skill.read;
+      return `<tr><td><strong>${esc(skill.name)}</strong></td><td>${skill.inRepo ? "Repository" : "Not in this checkout"}</td>
+        <td class="workflow-count${used ? "" : " cloud-warn"}">${used ? used : "0"}<small>${used ? [skill.invoked && `${skill.invoked} invoked`, skill.read && `${skill.read} read`].filter(Boolean).join(", ") : "not observed"}</small></td></tr>`;
+    }).join("")}</tbody></table></div>` : `<p class="empty">No repository skills in this checkout, and none observed in the analyzed sessions.</p>`;
+  const repoAgents = new Set(context.agent.map((n) => n.name));
+  const agents = new Map();
+  for (const session of parsed) {
+    for (const [name, count] of Object.entries(session.agents || {})) {
+      const entry = agents.get(name) || { name, calls: 0, sessions: 0 };
+      entry.calls += count;
+      entry.sessions++;
+      agents.set(name, entry);
+    }
+  }
+  for (const name of repoAgents) if (!agents.has(name)) agents.set(name, { name, calls: 0, sessions: 0 });
+  const agentsTable = agents.size ? `<div class="workflow-table-wrap"><table class="workflow-table">
+    <thead><tr><th scope="col">Agent</th><th scope="col">Source</th><th scope="col">Delegations</th></tr></thead>
+    <tbody>${[...agents.values()].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name)).map((agent) => `<tr>
+      <td><strong>${esc(agent.name)}</strong></td><td>${repoAgents.has(agent.name) ? "Repository" : "Built in"}</td>
+      <td class="workflow-count${agent.calls ? "" : " cloud-warn"}">${agent.calls}<small>${agent.calls ? `in ${agent.sessions} session${agent.sessions === 1 ? "" : "s"}` : "not observed"}</small></td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="empty">No subagent delegations observed.</p>`;
+  const sessionsTable = `<div class="workflow-table-wrap"><table class="workflow-table">
+    <thead><tr><th scope="col">Session</th><th scope="col">MCP servers</th><th scope="col">Skills</th><th scope="col">Tool calls</th></tr></thead>
+    <tbody>${snap.sessions.map((session) => {
+      const started = session.mcp.filter((server) => server.status === "started").length;
+      const failed = session.mcp.filter((server) => server.status === "failed");
+      const calls = Object.values(session.tools || {}).reduce((sum, count) => sum + count, 0);
+      return `<tr><td><strong>${cloudLink(session.url, session.name || "Cloud agent session")}</strong>
+        <small>${session.pr ? cloudLink(session.pr.url, `#${session.pr.number} ${session.pr.title}`) : ""}</small>
+        <small>${esc(readableToken(session.state))}${session.updatedAt ? ` / ${esc(new Date(session.updatedAt).toLocaleString())}` : ""}</small></td>
+        <td>${session.error ? `<span class="workflow-notice">${esc(session.error)}</span>` : `${started} started${failed.length ? `<small class="cloud-warn">Failed: ${failed.map((server) => esc(server.name)).join(", ")}</small>` : ""}`}</td>
+        <td>${session.error ? "" : session.skills?.length ? session.skills.map((skill) => esc(skill.name)).join(", ") : "<small>None observed</small>"}</td>
+        <td class="workflow-count">${session.error ? "" : calls.toLocaleString()}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  return `${setup}${sessionsNote}
+    <h2 class="cloud-sub">MCP servers</h2>${mcpTable}
+    <h2 class="cloud-sub">Skills</h2>${skillsTable}
+    <h2 class="cloud-sub">Custom agents and subagents</h2>${agentsTable}
+    <h2 class="cloud-sub">Recent sessions</h2>${sessionsTable}`;
+}
 function render() {
   if (!state) return;
   const fusionView = mode === "fusion";
   const workflowsView = mode === "workflows";
-  const separateView = fusionView || workflowsView;
+  const cloudView = mode === "cloud";
+  const separateView = fusionView || workflowsView || cloudView;
   const board = document.getElementById("board");
   renderRepoTitle();
   const live = document.getElementById("live");
-  live.classList.toggle("on", !workflowsView && (fusionView || state.live.tracking));
-  live.textContent = workflowsView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
+  live.classList.toggle("on", !workflowsView && !cloudView && (fusionView || state.live.tracking));
+  live.textContent = workflowsView || cloudView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
   const section = HARNESS_MODES.includes(mode) ? "harness" : mode;
   document.querySelectorAll("[data-section]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.section === section)));
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
   document.getElementById("harness-views").hidden = section !== "harness";
   document.getElementById("sources").hidden = mode !== "inventory";
   for (const element of [board, document.querySelector(".summary"), document.querySelector(".legend")]) element.hidden = separateView;
-  document.querySelector(".search").hidden = fusionView;
+  document.querySelector(".search").classList.toggle("reserved", fusionView || cloudView);
   const search = document.getElementById("search");
   const searchLabel = workflowsView ? "Find a workflow" : "Find a component";
   if (search.placeholder !== `${searchLabel}...`) {
@@ -938,7 +1117,9 @@ function render() {
   }
   document.getElementById("fusion").hidden = !fusionView;
   document.getElementById("workflows").hidden = !workflowsView;
+  document.getElementById("cloud").hidden = !cloudView;
   if (workflowsView) { void loadWorkflows(); renderWorkflows(); return; }
+  if (cloudView) { void loadCloud(); renderCloud(); return; }
   if (fusionView) { renderFusion(); return; }
   const turnView = mode === "turn";
   const turnNodes = turnView ? state.nodes.filter((n) => usedThisTurn(n.id)) : [];
@@ -1125,7 +1306,7 @@ document.querySelector("header").addEventListener("click", (event) => {
   if (button.id === "open-architecture") { void openArchitecture(); return; }
   if (button.dataset.section || button.dataset.mode) {
     const next = button.dataset.mode || (button.dataset.section === "harness" ? harnessMode : button.dataset.section);
-    if (["fusion", "workflows"].includes(next) && mode !== next) {
+    if (["fusion", "workflows", "cloud"].includes(next) && mode !== next) {
       closeDetail(false);
       fusionError = false;
     }
@@ -1147,6 +1328,7 @@ document.getElementById("fusion-retry").addEventListener("click", () => {
   renderFusion();
 });
 document.getElementById("workflows-refresh").addEventListener("click", () => { void loadWorkflows(true); });
+document.getElementById("cloud-refresh").addEventListener("click", () => { void loadCloud(true); });
 document.getElementById("workflows-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-open-workflow]");
   if (button) void openWorkflow(button.dataset.openWorkflow);

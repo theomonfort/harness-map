@@ -33,10 +33,10 @@ export function parseGitHubRemote(remote) {
     return { host: url.hostname, owner: parts[0], name: parts[1] };
 }
 
-async function githubRequest(repo, endpoint, variables) {
+export async function githubRequest(repo, endpoint, variables, query = MERGED_PRS) {
     const args = ["api", "--hostname", repo.host, endpoint];
     if (variables) {
-        args.push("-f", `query=${MERGED_PRS}`);
+        args.push("-f", `query=${query}`);
         for (const [key, value] of Object.entries(variables)) {
             if (value != null) args.push("-f", `${key}=${value}`);
         }
@@ -75,7 +75,7 @@ export function workflowDefinition(snapshot, id) {
         workflow.path === `.github/workflows/${id}.md`) ?? null;
 }
 
-async function mapLimited(items, callback) {
+export async function mapLimited(items, callback) {
     const results = new Array(items.length);
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
