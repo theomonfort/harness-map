@@ -45,7 +45,8 @@ installation is needed.
   separate, read-only canvas in one click. It is a visual document for people,
   kept separate from agent instructions and usage tracking.
 - **Copilot Fusion:** See this session's routing decisions and live progress
-  when the runtime reports them.
+  when the runtime reports them. Recorded durations of a minute or longer
+  show minutes and seconds in the route details and phase cards.
 - **Agentic Workflows:** See workflows defined on the repository's default
   branch, their latest Actions run across all branches, and how many merged PRs
   are attributed to each workflow. Click a workflow name to open its Markdown
