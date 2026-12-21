@@ -1,0 +1,27 @@
+{
+  "name": "harness-map",
+  "displayName": "Harness Map",
+  "description": "Explore a local repository's agent harness in VS Code.",
+  "version": "0.1.0",
+  "publisher": "theomonfort",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./vscode/extension.cjs",
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "harnessMap.open",
+        "category": "Harness Map",
+        "title": "Open"
+      }
+    ]
+  }
+}

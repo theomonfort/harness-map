@@ -30,8 +30,8 @@ header { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .heading, .toolbar, .legend, .panel-heading, .tile-top, .tile-bottom, .inspector-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .heading { justify-content: space-between; }
 .heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 12px; }
-.architecture-open { border: 1px solid var(--border); border-radius: 5px; background: var(--blue-wash); color: var(--blue); padding: 3px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.architecture-open:disabled { opacity: .6; cursor: default; }
+.heading-button { border: 1px solid var(--border); border-radius: 5px; background: var(--blue-wash); color: var(--blue); padding: 3px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.heading-button:disabled { opacity: .6; cursor: default; }
 .architecture-status { margin: 6px 0 0; color: var(--text-color-danger, #b42318); font-size: 11px; }
 h1 { margin: 0; min-width: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h1 a { color: inherit; text-decoration: none; }
@@ -265,7 +265,8 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
   <div class="heading">
     <h1 id="repo">Harness Map</h1>
     <div class="heading-actions">
-      <button class="architecture-open" id="open-architecture" type="button" aria-label="Open repository architecture in a separate canvas" hidden>Architecture &#8599;</button>
+      <button class="heading-button" id="open-architecture" type="button" aria-label="Open repository architecture in a separate canvas" hidden>Architecture &#8599;</button>
+      <button class="heading-button" id="refresh-harness" type="button" hidden>Refresh</button>
       <span class="live" id="live">Connecting...</span>
     </div>
   </div>
@@ -344,6 +345,18 @@ button.fusion-stat[aria-pressed="true"] { border-color: var(--purple); backgroun
 <aside id="detail" role="region" aria-labelledby="detail-title" hidden></aside>
 <div id="announcement" class="sr-only" role="status"></div>
 <script>
+// In the VS Code panel, requests and state updates go through the extension host instead of a loopback server.
+const vscode = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null;
+let nextRequest = 0;
+const pendingRequests = new Map();
+function api(path, init = {}) {
+  if (!vscode) return fetch(path, init);
+  const requestId = ++nextRequest;
+  return new Promise((resolve) => {
+    pendingRequests.set(requestId, resolve);
+    vscode.postMessage({ type: "request", requestId, path, method: init.method || "GET" });
+  });
+}
 const SOURCE_ORDER = ["repo", "user", "plugin", "builtin", "runtime", "missing"];
 const SOURCE_TAG = { repo: "Repo", user: "Local", plugin: "Plugin", builtin: "Built-in", runtime: "Runtime", missing: "Missing" };
 const KIND_LABEL = { session: "Session", agent: "Agent", skill: "Skill", command: "Command", mcp: "MCP server", instruction: "Instructions", hook: "Hook", extension: "Extension" };
@@ -399,7 +412,7 @@ async function openArchitecture() {
   architectureOpenError = "";
   renderArchitecture();
   try {
-    const response = await fetch(`open-architecture?root=${encodeURIComponent(state.repo.root)}`, { method: "POST" });
+    const response = await api(`open-architecture?root=${encodeURIComponent(state.repo.root)}`, { method: "POST" });
     if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
   } catch (error) {
     architectureOpenError = error.message;
@@ -608,7 +621,7 @@ async function fetchFusion() {
   if (fusionPending || fusionError || state.fusionRevision == null || fusionSnapshot?.revision >= state.fusionRevision) return;
   fusionPending = true;
   try {
-    const response = await fetch("fusion");
+    const response = await api("fusion");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     fusionSnapshot = await response.json();
   } catch (error) {
@@ -805,7 +818,7 @@ function workflowLink(url, label) {
   return esc(label);
 }
 async function workflowFetch(path) {
-  const response = await fetch(path);
+  const response = await api(path);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "GitHub workflow data could not be loaded.");
   return data;
@@ -1107,7 +1120,8 @@ function render() {
   renderRepoTitle();
   const live = document.getElementById("live");
   live.classList.toggle("on", !workflowsView && !cloudView && (fusionView || state.live.tracking));
-  live.textContent = workflowsView || cloudView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : "Static view";
+  live.textContent = workflowsView || cloudView ? "GitHub snapshot" : fusionView ? "Session routing" : state.live.tracking ? "Live session" : vscode ? "No agent session" : "Static view";
+  live.title = state.host?.session ? `Following ${state.host.session.label}` : vscode ? "Start a Copilot agent session for this folder in VS Code to see live usage." : "";
   const section = HARNESS_MODES.includes(mode) ? "harness" : mode;
   document.querySelectorAll("[data-section]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.section === section)));
   document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
@@ -1213,7 +1227,7 @@ let selectedFile;
 
 async function loadFileDate(selection) {
   try {
-    const response = await fetch(`file-date?id=${encodeURIComponent(selection.id)}`);
+    const response = await api(`file-date?id=${encodeURIComponent(selection.id)}`);
     if (response.status === 204) return;
     if (!response.ok) throw new Error(`File date request failed (${response.status}).`);
     const { modifiedAt, canOpenInEditor } = await response.json();
@@ -1227,7 +1241,7 @@ async function loadFileDate(selection) {
 }
 
 async function requestEditor(params) {
-  const response = await fetch(`open-file?${new URLSearchParams(params)}`, { method: "POST" });
+  const response = await api(`open-file?${new URLSearchParams(params)}`, { method: "POST" });
   if (!response.ok) throw new Error(await response.text());
 }
 
@@ -1393,22 +1407,54 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   tiles[target].focus();
 });
-const events = new EventSource("events");
-events.onmessage = (event) => {
-  state = JSON.parse(event.data);
+let scanFailed = false;
+function receiveState(next) {
+  if (vscode && state && next.host?.session?.id !== state.host?.session?.id) {
+    fusionSnapshot = null;
+    fusionError = false;
+  }
+  state = next;
+  if (scanFailed) document.getElementById("err").hidden = true;
+  scanFailed = false;
   renderArchitecture();
   renderSourceFilters();
   scheduleRender();
-};
-events.addEventListener("failure", (event) => {
+}
+function showFailure(message) {
   const el = document.getElementById("err");
-  el.textContent = "Scan failed: " + JSON.parse(event.data);
+  el.textContent = "Scan failed: " + message;
   el.hidden = false;
-});
-events.onerror = () => {
-  document.getElementById("live").textContent = "Reconnecting...";
-  document.getElementById("live").classList.remove("on");
-};
+  scanFailed = true;
+}
+if (vscode) {
+  window.addEventListener("message", ({ data }) => {
+    if (data?.type === "response") {
+      const resolve = pendingRequests.get(data.requestId);
+      pendingRequests.delete(data.requestId);
+      const body = data.status === 204 ? null : data.body ?? "";
+      resolve?.(new Response(body, { status: data.status, headers: { "Content-Type": data.contentType || "text/plain" } }));
+    } else if (data?.type === "state") {
+      receiveState(data.state);
+    } else if (data?.type === "failure") {
+      showFailure(data.error);
+    }
+  });
+  const refresh = document.getElementById("refresh-harness");
+  refresh.hidden = false;
+  refresh.addEventListener("click", async () => {
+    refresh.disabled = true;
+    try { await api("refresh", { method: "POST" }); } finally { refresh.disabled = false; }
+  });
+  vscode.postMessage({ type: "ready" });
+} else {
+  const events = new EventSource("events");
+  events.onmessage = (event) => receiveState(JSON.parse(event.data));
+  events.addEventListener("failure", (event) => showFailure(JSON.parse(event.data)));
+  events.onerror = () => {
+    document.getElementById("live").textContent = "Reconnecting...";
+    document.getElementById("live").classList.remove("on");
+  };
+}
 </script>
 </body>
 </html>
