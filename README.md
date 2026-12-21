@@ -1,7 +1,8 @@
 # Harness Map
 
 A Copilot canvas that maps a repository's agent tooling and shows which
-components Copilot was observed using.
+components Copilot was observed using. The same extension also runs as a
+panel in desktop VS Code (see [Try in desktop VS Code](#try-in-desktop-vs-code)).
 
 ![Harness Map's Local Harness view showing agents, instructions, skills, and MCP servers in a demo repository.](assets/preview.png)
 
