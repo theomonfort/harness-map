@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createEventTail, createHarnessHost, createSessionFinder, webviewHtml } from "./host.mjs";
+
+function fixture(t) {
+    const temp = realpathSync(mkdtempSync(join(tmpdir(), "harness-map-vscode-")));
+    t.after(() => rmSync(temp, { recursive: true, force: true }));
+    const root = join(temp, "repo");
+    mkdirSync(root);
+    execFileSync("git", ["init", "-q", root]);
+    const sessions = join(temp, "session-state");
+    const addSession = (id, gitRoot, client, events = []) => {
+        mkdirSync(join(sessions, id), { recursive: true });
+        writeFileSync(join(sessions, id, "workspace.yaml"), `id: ${id}\ncwd: ${gitRoot}\ngit_root: ${gitRoot}\nlast_client_name: ${client}\nname: ${id} chat\n`);
+        writeFileSync(join(sessions, id, "events.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + (events.length ? "\n" : ""));
+    };
+    return { temp, root, sessions, addSession };
+}
+
+test("session finder prefers VS Code sessions for the same repository", (t) => {
+    const { temp, root, sessions, addSession } = fixture(t);
+    addSession("app", root, "github/autopilot");
+    addSession("vscode", root, "vscode-agent-host");
+    addSession("other", join(temp, "elsewhere"), "vscode-agent-host");
+    const found = createSessionFinder(root, { dir: sessions })();
+    assert.deepEqual(found.map((session) => session.id), ["vscode", "app"]);
+});
+
+test("event tail returns only complete appended lines", (t) => {
+    const { temp } = fixture(t);
+    const file = join(temp, "events.jsonl");
+    writeFileSync(file, '{"type":"a"}\n{"type":');
+    const read = createEventTail(file);
+    assert.deepEqual(read().map((event) => event.type), ["a"]);
+    appendFileSync(file, '"b"}\n');
+    assert.deepEqual(read().map((event) => event.type), ["b"]);
+    assert.deepEqual(read(), []);
+});
+
+test("VS Code host follows a session's subagents from its event log", async (t) => {
+    const { root, sessions, addSession } = fixture(t);
+    addSession("live", root, "vscode-agent-host", [
+        { type: "user.message", data: { content: "hi" } },
+        { type: "tool.execution_start", data: { toolName: "task", toolCallId: "call-1", arguments: { agent_type: "explore" } } },
+        { type: "subagent.started", data: { toolCallId: "call-1", agentName: "explore" } },
+    ]);
+    const states = [];
+    const host = createHarnessHost(root, { post: (message) => message.type === "state" && states.push(message.state), sessionDir: sessions, eventPollMs: 20, sessionPollMs: 1000 });
+    t.after(() => host.dispose());
+    let state = states.at(-1);
+    assert.equal(state.host.session.id, "live");
+    assert.equal(state.live.tracking, true);
+    assert.deepEqual(state.live.running.sort(), ["agent:explore", "session:session"]);
+    assert.equal(state.live.nodes["agent:explore"].count, 1);
+    assert.ok(state.nodes.some((node) => node.id === "session:session"));
+
+    appendFileSync(join(sessions, "live", "events.jsonl"), JSON.stringify({ type: "subagent.completed", data: { toolCallId: "call-1" } }) + "\n");
+    for (let i = 0; i < 50 && states.at(-1).live.running.includes("agent:explore"); i++) await sleep(20);
+    state = states.at(-1);
+    assert.deepEqual(state.live.running, ["session:session"]);
+    assert.equal((await host.request("fusion")).status, 200);
+});
+
+test("the shared UI keeps its script and styles under the webview CSP", () => {
+    const rendered = webviewHtml(readFileSync(new URL("../ui.html", import.meta.url), "utf8"), "test-nonce");
+    assert.match(rendered, /default-src 'none'; script-src 'nonce-test-nonce'/);
+    assert.deepEqual(rendered.match(/<(?:script|style)\b[^>]*>/g), [
+        '<style nonce="test-nonce">',
+        '<style nonce="test-nonce">',
+        '<script nonce="test-nonce">',
+    ]);
+});

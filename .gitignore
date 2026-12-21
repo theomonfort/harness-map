@@ -8,8 +8,11 @@
 !extension.mjs
 !fusion.mjs
 !instructions.mjs
+!package.json
 !scan.mjs
 !scan.test.mjs
+!tracker.mjs
+!tracker.test.mjs
 !ui.html
 !usage.mjs
 !usage.test.mjs
@@ -18,3 +21,7 @@
 !.github/
 !.github/architecture/
 !.github/architecture/index.html
+!vscode/
+!vscode/extension.cjs
+!vscode/host.mjs
+!vscode/host.test.mjs

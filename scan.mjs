@@ -3,7 +3,7 @@
 // ~/.copilot config, installed plugins, the CLI built-ins, and other agent
 // tools (Claude Code, Gemini CLI, Codex, Cursor, Windsurf).
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -556,8 +556,11 @@ function escapeRe(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function scanHarness(cwd) {
+export function scanHarness(cwd, { requireRepoRoot = false } = {}) {
     const repo = resolveRepo(cwd);
+    if (requireRepoRoot && realpathSync(repo.root) !== realpathSync(cwd)) {
+        throw new Error("Open the repository root as a workspace folder to map it.");
+    }
     const graph = new Graph();
     const R = repo.root;
 

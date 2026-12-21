@@ -24,6 +24,28 @@ installation is needed.
 3. In a Copilot session for the repository you want to inspect, ask Copilot to
    "Open Harness Map."
 
+## Try in desktop VS Code
+
+VS Code agent sessions run on the same Copilot runtime as the app and write the
+same session event log, so Harness Map can follow them from a VS Code panel.
+From this checkout, launch a local Extension Development Host, passing the root
+of the repository you want to inspect (use `"$PWD"` to try this checkout):
+
+```sh
+code --new-window --extensionDevelopmentPath="$PWD" "/path/to/repository"
+```
+
+In the new window, trust the folder if you know it, then run **Harness Map:
+Open** from the Command Palette. The panel has the same views as the canvas.
+It follows the newest Copilot agent session for that repository, preferring
+sessions started in VS Code, and switches when a newer one starts. Session,
+subagent, Activity, This Turn and Fusion data come from that session's
+`events.jsonl` under `$COPILOT_HOME/session-state/`. Without a recent session
+the panel shows the inventory and "No agent session". **Open in Editor** and
+**Architecture** open in VS Code beside the panel. Click **Refresh** after
+changing configuration. Fusion shows the model mode recorded in the session log.
+It needs VS Code 1.90 or later, no package install, and no local server.
+
 ## What it does
 
 - **Repository link:** The repository name in the header links to the

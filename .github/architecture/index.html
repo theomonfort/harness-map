@@ -48,7 +48,7 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
 <main>
 <svg viewBox="0 0 1224 592" role="img" aria-labelledby="t d">
   <title id="t">Harness Map architecture</title>
-  <desc id="d">scan.mjs reads local configuration, and extension.mjs listens to Copilot SDK events. workflows.mjs fetches workflow definitions, Actions runs, and merged PRs. cloud.mjs fetches environment names and cloud session logs. architecture.mjs reads the repository guide. The local Node.js extension caches usage and GitHub summaries and serves two canvases over localhost.</desc>
+  <desc id="d">scan.mjs reads local configuration, and tracker.mjs follows Copilot session events from the Copilot app or VS Code agent sessions. workflows.mjs fetches workflow definitions, Actions runs, and merged PRs. cloud.mjs fetches environment names and cloud session logs. architecture.mjs reads the repository guide. The same local Node.js extension caches usage and GitHub summaries. In the Copilot app, extension.mjs serves two canvases over localhost. In VS Code, vscode/host.mjs drives the same ui.html in a webview panel through messages and opens the guide in a read-only panel.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 10 5 0 10z"/></marker>
     <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head blue" d="M0 0 10 5 0 10z"/></marker>
@@ -68,8 +68,8 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <rect class="tile" x="36" y="162" width="268" height="88" rx="5"/>
   <text class="name" x="50" y="188">Copilot session</text>
   <text class="tag" x="292" y="188" text-anchor="end">Runtime</text>
-  <text class="sub" x="50" y="210">Tool calls, subagents, Fusion routes</text>
-  <text class="mono" x="50" y="232">session events</text>
+  <text class="sub" x="50" y="210">Copilot app or VS Code agent sessions</text>
+  <text class="mono" x="50" y="232">SDK events / events.jsonl</text>
 
   <rect class="tile" x="36" y="264" width="268" height="88" rx="5"/>
   <text class="name" x="50" y="290">GitHub</text>
@@ -90,11 +90,13 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
 
   <rect class="tile core" x="416" y="70" width="288" height="356" rx="5"/>
   <rect class="accent" x="416" y="70" width="4" height="356" rx="2"/>
-  <text class="core-name" x="436" y="182">Harness Map</text>
-  <text class="tag" x="692" y="182" text-anchor="end">extension.mjs</text>
-  <text class="sub" x="436" y="210">Scans config into a graph</text>
-  <text class="sub" x="436" y="230">Tracks what this session uses</text>
-  <text class="sub" x="436" y="250">Serves canvases on 127.0.0.1</text>
+  <text class="core-name" x="436" y="172">Harness Map</text>
+  <text class="tag" x="692" y="172" text-anchor="end">tracker.mjs</text>
+  <text class="sub" x="436" y="200">Scans config into a graph</text>
+  <text class="sub" x="436" y="220">Tracks what the session uses</text>
+  <text class="sub" x="436" y="240">One install, one ui.html, two hosts</text>
+  <text class="mono" x="436" y="274">Copilot app: extension.mjs</text>
+  <text class="mono" x="436" y="292">VS Code: package.json, vscode/</text>
   <rect class="tile" x="416" y="474" width="288" height="82" rx="5"/>
   <text class="name" x="430" y="500">Local history + cache</text>
   <text class="tag" x="692" y="500" text-anchor="end">Local</text>
@@ -102,23 +104,39 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <text class="mono" x="430" y="542">~/.copilot/extensions/harness-map/artifacts</text>
   </g>
 
-  <!-- Copilot app -->
+  <!-- Hosts -->
   <g transform="translate(104 0)">
-  <rect class="panel" x="800" y="20" width="300" height="552" rx="8"/>
+  <rect class="panel" x="800" y="20" width="300" height="266" rx="8"/>
   <text class="heading" x="816" y="44">COPILOT APP</text>
   <text class="mono" x="1084" y="44" text-anchor="end">2</text>
 
-  <rect class="tile" x="816" y="110" width="268" height="100" rx="5"/>
-  <text class="name" x="830" y="136">Harness Map canvas</text>
-  <text class="tag" x="1072" y="136" text-anchor="end">ui.html</text>
-  <text class="sub" x="830" y="158">Local / Cloud / Workflows / Fusion</text>
-  <text class="sub" x="830" y="178">Live map, filters, details</text>
+  <rect class="tile" x="816" y="56" width="268" height="80" rx="5"/>
+  <text class="name" x="830" y="82">Harness Map canvas</text>
+  <text class="tag" x="1072" y="82" text-anchor="end">ui.html</text>
+  <text class="sub" x="830" y="104">Local / Cloud / Workflows / Fusion</text>
+  <text class="sub" x="830" y="122">Live map, filters, details</text>
 
-  <rect class="tile" x="816" y="300" width="268" height="100" rx="5"/>
-  <text class="name" x="830" y="326">Architecture canvas</text>
-  <text class="tag" x="1072" y="326" text-anchor="end">Read-only</text>
-  <text class="sub" x="830" y="348">Sandboxed HTML, no scripts</text>
-  <text class="sub" x="830" y="368">or network access</text>
+  <rect class="tile" x="816" y="186" width="268" height="80" rx="5"/>
+  <text class="name" x="830" y="212">Architecture canvas</text>
+  <text class="tag" x="1072" y="212" text-anchor="end">Read-only</text>
+  <text class="sub" x="830" y="234">Sandboxed HTML, no scripts</text>
+  <text class="sub" x="830" y="252">or network access</text>
+
+  <rect class="panel" x="800" y="306" width="300" height="266" rx="8"/>
+  <text class="heading" x="816" y="330">VS CODE</text>
+  <text class="mono" x="1084" y="330" text-anchor="end">2</text>
+
+  <rect class="tile" x="816" y="342" width="268" height="80" rx="5"/>
+  <text class="name" x="830" y="368">Harness Map panel</text>
+  <text class="tag" x="1072" y="368" text-anchor="end">ui.html</text>
+  <text class="sub" x="830" y="390">Same views, VS Code theme</text>
+  <text class="sub" x="830" y="408">Follows the newest agent session</text>
+
+  <rect class="tile" x="816" y="472" width="268" height="80" rx="5"/>
+  <text class="name" x="830" y="498">Architecture panel</text>
+  <text class="tag" x="1072" y="498" text-anchor="end">Read-only</text>
+  <text class="sub" x="830" y="520">Webview, scripts disabled</text>
+  <text class="sub" x="830" y="538">or network access</text>
   </g>
 
   <!-- Edges: inputs to extension -->
@@ -126,8 +144,8 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <text class="edge-label edge-file" x="330" y="83">scan.mjs</text>
   <text class="edge-label" x="330" y="97">Reads config into inventory</text>
   <path class="edge" d="M304 206 H518" marker-end="url(#a)"/>
-  <text class="edge-label edge-file" x="330" y="185">extension.mjs</text>
-  <text class="edge-label" x="330" y="199">Listens to Copilot SDK events</text>
+  <text class="edge-label edge-file" x="330" y="185">tracker.mjs</text>
+  <text class="edge-label" x="330" y="199">Session events, both apps</text>
   <path class="edge" d="M304 289 H518" marker-end="url(#a)"/>
   <text class="edge-label edge-file" x="330" y="268">workflows.mjs</text>
   <text class="edge-label" x="330" y="282">Workflows, runs, merged PRs</text>
@@ -143,16 +161,22 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <text class="edge-label" x="608" y="447">usage.mjs: usage history</text>
   <text class="edge-label" x="608" y="462">workflows.mjs / cloud.mjs: cache</text>
 
-  <!-- Extension to canvases -->
-  <path class="edge blue" d="M808 160 H918" marker-end="url(#ab)"/>
-  <text class="edge-label edge-file" x="816" y="139">extension.mjs</text>
-  <text class="edge-label" x="816" y="153">State + live SSE</text>
-  <path class="edge blue" d="M808 350 H918" marker-end="url(#ab)"/>
-  <text class="edge-label edge-file" x="816" y="329">architecture.mjs</text>
-  <text class="edge-label" x="816" y="343">Serves guide</text>
-  <path class="edge blue dashed" d="M1054 212 V298" marker-end="url(#ab)"/>
-  <text class="edge-label edge-file" x="1064" y="245">ui.html</text>
-  <text class="edge-label" x="1064" y="259">Opens on click</text>
+  <!-- Extension to hosts -->
+  <path class="edge blue" d="M808 96 H918" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="816" y="75">extension.mjs</text>
+  <text class="edge-label" x="816" y="89">State + live SSE</text>
+  <path class="edge blue" d="M808 226 H918" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="816" y="205">architecture.mjs</text>
+  <text class="edge-label" x="816" y="219">Serves guide</text>
+  <path class="edge blue dashed" d="M1054 138 V184" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="1064" y="157">ui.html</text>
+  <text class="edge-label" x="1064" y="171">Opens on click</text>
+  <path class="edge blue" d="M808 382 H918" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="816" y="361">vscode/host.mjs</text>
+  <text class="edge-label" x="816" y="375">State + messages</text>
+  <path class="edge blue dashed" d="M1054 424 V470" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="1064" y="443">ui.html</text>
+  <text class="edge-label" x="1064" y="457">Opens on click</text>
 </svg>
 </main>
 </body>
