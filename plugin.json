@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "harness-map",
+  "version": "1.0.0",
+  "description": "Map a repository's agent tooling and see what Copilot used locally and in the cloud. Explore Copilot Fusion routes and Agentic Workflow activity in the same canvas.",
+  "author": {
+    "name": "Théo Monfort",
+    "url": "https://github.com/theomonfort"
+  },
+  "repository": "https://github.com/theomonfort/harness-map",
+  "license": "MIT",
+  "keywords": ["agent-harness", "canvas", "copilot", "observability"],
+  "extensions": {
+    "com.github.copilot": {
+      "logo": "assets/preview.png"
+    }
+  }
+}

@@ -3,26 +3,33 @@
 A Copilot canvas that maps a repository's agent tooling and shows which
 components Copilot was observed using.
 
+![Harness Map's Local Harness view showing agents, instructions, skills, and MCP servers in a demo repository.](assets/preview.png)
+
 ## Install and open
 
-You'll need the GitHub Copilot app with canvas support and Git. No package
-installation is needed.
+You'll need the GitHub Copilot app with canvas support. No npm dependencies
+are needed.
 
-1. Clone the extension into your user extensions directory:
+**Awesome Copilot marketplace (once listed):** Install **Harness Map** from
+the Awesome Copilot marketplace, or run
+`copilot plugin install harness-map@awesome-copilot`.
 
-   ```sh
-   mkdir -p "$HOME/.copilot/extensions"
-   git clone https://github.com/theomonfort/harness-map.git \
-     "$HOME/.copilot/extensions/harness-map"
-   ```
+**Standalone Git install:** Clone the extension into your user extensions
+directory:
 
-   If you set `COPILOT_HOME`, use its `extensions` directory instead. If Harness
-   Map is already installed or managed by chezmoi, see
-   [Maintenance](#maintenance) rather than cloning over it.
+```sh
+mkdir -p "$HOME/.copilot/extensions"
+git clone https://github.com/theomonfort/harness-map.git \
+  "$HOME/.copilot/extensions/harness-map"
+```
 
-2. Restart your Copilot session or reload extensions.
-3. In a Copilot session for the repository you want to inspect, ask Copilot to
-   "Open Harness Map."
+If you set `COPILOT_HOME`, use its `extensions` directory instead. If you
+already have a Git or chezmoi install, see [Maintenance](#maintenance).
+Enable only one installation at a time. If you switch to the marketplace
+plugin, disable the standalone extension and keep its `artifacts` directory.
+
+Restart your Copilot session or reload extensions. In a Copilot session for
+the repository you want to inspect, ask Copilot to "Open Harness Map."
 
 ## What it does
 
@@ -132,6 +139,7 @@ read.
 
 ## Maintenance
 
+For a marketplace install, update the plugin from the Copilot plugin manager.
 For a Git install, run `git pull --ff-only` in the installed extension.
 If you use the chezmoi setup that tracks this repository's `main` as an
 external, refresh it with:
@@ -140,8 +148,12 @@ external, refresh it with:
 chezmoi apply --refresh-externals=always "$HOME/.copilot/extensions/harness-map"
 ```
 
-There is no need to re-add the files to chezmoi. Both update methods leave the
+There is no need to re-add the files to chezmoi. These update methods leave the
 local `artifacts` directory in place. Restart the Copilot session or reload
 extensions after updating.
 
 Run the tests with `node --test`.
+
+## License
+
+[MIT](LICENSE)

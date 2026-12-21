@@ -1,6 +1,14 @@
 *
 !.gitignore
+!LICENSE
 !README.md
+!plugin.json
+!assets/
+!assets/preview.png
+!com.github.copilot/
+!com.github.copilot/extensions/
+!com.github.copilot/extensions/harness-map/
+!com.github.copilot/extensions/harness-map/extension.mjs
 !architecture.mjs
 !architecture.test.mjs
 !cloud.mjs
