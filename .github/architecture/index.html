@@ -22,7 +22,7 @@ header { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px; bo
 h1 { margin: 0; font-size: 15px; font-weight: 650; }
 header span { color: var(--muted); font: 10px "SFMono-Regular", Consolas, monospace; letter-spacing: .075em; text-transform: uppercase; }
 main { padding: 16px; overflow-x: auto; }
-svg { display: block; width: 100%; max-width: 1160px; min-width: 760px; height: auto; margin: auto; }
+svg { display: block; width: 100%; max-width: 1224px; min-width: 880px; height: auto; margin: auto; }
 svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .panel { fill: var(--wash); stroke: var(--border); }
 .heading { fill: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .075em; }
@@ -38,6 +38,7 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
 .edge.blue { stroke: var(--blue); }
 .edge.dashed { stroke-dasharray: 4 4; }
 .edge-label { fill: var(--muted); font: 10px "SFMono-Regular", Consolas, monospace; }
+.edge-file { fill: var(--fg); font-weight: 650; }
 .head { fill: var(--muted); }
 .head.blue { fill: var(--blue); }
 </style>
@@ -45,16 +46,16 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
 <body>
 <header><h1>theomonfort/harness-map</h1><span>Architecture</span></header>
 <main>
-<svg viewBox="0 0 1120 500" role="img" aria-labelledby="t d">
+<svg viewBox="0 0 1224 592" role="img" aria-labelledby="t d">
   <title id="t">Harness Map architecture</title>
-  <desc id="d">Repository config, local config, Copilot session events, GitHub data through gh, and the repository architecture file flow into the Harness Map Node.js extension on your Mac. It saves usage history locally and serves two canvases in the Copilot app over localhost: Harness Map, and a read-only Architecture canvas opened in one click.</desc>
+  <desc id="d">scan.mjs reads local configuration, and extension.mjs listens to Copilot SDK events. workflows.mjs fetches workflow definitions, Actions runs, and merged PRs. cloud.mjs fetches environment names and cloud session logs. architecture.mjs reads the repository guide. The local Node.js extension caches usage and GitHub summaries and serves two canvases over localhost.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 10 5 0 10z"/></marker>
     <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head blue" d="M0 0 10 5 0 10z"/></marker>
   </defs>
 
   <!-- Inputs -->
-  <rect class="panel" x="20" y="20" width="300" height="460" rx="8"/>
+  <rect class="panel" x="20" y="20" width="300" height="552" rx="8"/>
   <text class="heading" x="36" y="44">INPUTS</text>
   <text class="mono" x="304" y="44" text-anchor="end">4</text>
 
@@ -73,8 +74,8 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <rect class="tile" x="36" y="264" width="268" height="88" rx="5"/>
   <text class="name" x="50" y="290">GitHub</text>
   <text class="tag" x="292" y="290" text-anchor="end">Remote</text>
-  <text class="sub" x="50" y="312">Workflows, Actions runs, merged PRs</text>
-  <text class="mono" x="50" y="334">gh api</text>
+  <text class="sub" x="50" y="312">Actions and cloud agent data</text>
+  <text class="mono" x="50" y="334">GitHub REST / GraphQL / Copilot API</text>
 
   <rect class="tile" x="36" y="366" width="268" height="88" rx="5"/>
   <text class="name" x="50" y="392">Architecture file</text>
@@ -83,33 +84,34 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <text class="mono" x="50" y="436">.github/architecture/index.html</text>
 
   <!-- Extension -->
-  <rect class="panel" x="400" y="20" width="320" height="460" rx="8"/>
+  <g transform="translate(104 0)">
+  <rect class="panel" x="400" y="20" width="320" height="552" rx="8"/>
   <text class="heading" x="416" y="44">YOUR MAC / NODE.JS EXTENSION</text>
 
-  <rect class="tile core" x="416" y="150" width="288" height="150" rx="5"/>
-  <rect class="accent" x="416" y="150" width="4" height="150" rx="2"/>
+  <rect class="tile core" x="416" y="70" width="288" height="356" rx="5"/>
+  <rect class="accent" x="416" y="70" width="4" height="356" rx="2"/>
   <text class="core-name" x="436" y="182">Harness Map</text>
   <text class="tag" x="692" y="182" text-anchor="end">extension.mjs</text>
   <text class="sub" x="436" y="210">Scans config into a graph</text>
   <text class="sub" x="436" y="230">Tracks what this session uses</text>
   <text class="sub" x="436" y="250">Serves canvases on 127.0.0.1</text>
-  <text class="mono" x="436" y="280">scan / usage / fusion / workflows</text>
-
-  <rect class="tile" x="416" y="372" width="288" height="82" rx="5"/>
-  <text class="name" x="430" y="398">Local history + cache</text>
-  <text class="tag" x="692" y="398" text-anchor="end">Local</text>
-  <text class="sub" x="430" y="420">Usage per session, GitHub snapshots</text>
-  <text class="mono" x="430" y="440">~/.copilot/extensions/harness-map/artifacts</text>
+  <rect class="tile" x="416" y="474" width="288" height="82" rx="5"/>
+  <text class="name" x="430" y="500">Local history + cache</text>
+  <text class="tag" x="692" y="500" text-anchor="end">Local</text>
+  <text class="sub" x="430" y="522">Usage per session, GitHub snapshots</text>
+  <text class="mono" x="430" y="542">~/.copilot/extensions/harness-map/artifacts</text>
+  </g>
 
   <!-- Copilot app -->
-  <rect class="panel" x="800" y="20" width="300" height="460" rx="8"/>
+  <g transform="translate(104 0)">
+  <rect class="panel" x="800" y="20" width="300" height="552" rx="8"/>
   <text class="heading" x="816" y="44">COPILOT APP</text>
   <text class="mono" x="1084" y="44" text-anchor="end">2</text>
 
   <rect class="tile" x="816" y="110" width="268" height="100" rx="5"/>
   <text class="name" x="830" y="136">Harness Map canvas</text>
   <text class="tag" x="1072" y="136" text-anchor="end">ui.html</text>
-  <text class="sub" x="830" y="158">Harness / Workflows / Fusion</text>
+  <text class="sub" x="830" y="158">Local / Cloud / Workflows / Fusion</text>
   <text class="sub" x="830" y="178">Live map, filters, details</text>
 
   <rect class="tile" x="816" y="300" width="268" height="100" rx="5"/>
@@ -117,28 +119,40 @@ svg text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Seg
   <text class="tag" x="1072" y="326" text-anchor="end">Read-only</text>
   <text class="sub" x="830" y="348">Sandboxed HTML, no scripts</text>
   <text class="sub" x="830" y="368">or network access</text>
+  </g>
 
   <!-- Edges: inputs to extension -->
-  <path class="edge" d="M304 104 H380 V190 H414" marker-end="url(#a)"/>
-  <text class="edge-label" x="312" y="98">read</text>
-  <path class="edge" d="M304 206 H352 V220 H414" marker-end="url(#a)"/>
-  <text class="edge-label" x="312" y="200">events</text>
-  <path class="edge" d="M304 308 H352 V250 H414" marker-end="url(#a)"/>
-  <text class="edge-label" x="312" y="302">fetch</text>
-  <path class="edge" d="M304 410 H380 V280 H414" marker-end="url(#a)"/>
-  <text class="edge-label" x="312" y="404">read</text>
+  <path class="edge" d="M304 104 H518" marker-end="url(#a)"/>
+  <text class="edge-label edge-file" x="330" y="83">scan.mjs</text>
+  <text class="edge-label" x="330" y="97">Reads config into inventory</text>
+  <path class="edge" d="M304 206 H518" marker-end="url(#a)"/>
+  <text class="edge-label edge-file" x="330" y="185">extension.mjs</text>
+  <text class="edge-label" x="330" y="199">Listens to Copilot SDK events</text>
+  <path class="edge" d="M304 289 H518" marker-end="url(#a)"/>
+  <text class="edge-label edge-file" x="330" y="268">workflows.mjs</text>
+  <text class="edge-label" x="330" y="282">Workflows, runs, merged PRs</text>
+  <path class="edge" d="M304 337 H518" marker-end="url(#a)"/>
+  <text class="edge-label edge-file" x="330" y="316">cloud.mjs</text>
+  <text class="edge-label" x="330" y="330">Env names, cloud session logs</text>
+  <path class="edge" d="M304 410 H518" marker-end="url(#a)"/>
+  <text class="edge-label edge-file" x="330" y="389">architecture.mjs</text>
+  <text class="edge-label" x="330" y="403">Reads the HTML guide</text>
 
   <!-- Extension and history -->
-  <path class="edge" d="M560 302 V370" marker-start="url(#a)" marker-end="url(#a)"/>
-  <text class="edge-label" x="570" y="340">save / load</text>
+  <path class="edge" d="M598 428 V472" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="edge-label" x="608" y="447">usage.mjs: usage history</text>
+  <text class="edge-label" x="608" y="462">workflows.mjs / cloud.mjs: cache</text>
 
   <!-- Extension to canvases -->
-  <path class="edge blue" d="M704 200 H760 V160 H814" marker-end="url(#ab)"/>
-  <text class="edge-label" x="712" y="192">live (SSE)</text>
-  <path class="edge blue" d="M704 260 H760 V350 H814" marker-end="url(#ab)"/>
-  <text class="edge-label" x="712" y="252">serve</text>
-  <path class="edge blue dashed" d="M950 212 V298" marker-end="url(#ab)"/>
-  <text class="edge-label" x="960" y="259">1 click</text>
+  <path class="edge blue" d="M808 160 H918" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="816" y="139">extension.mjs</text>
+  <text class="edge-label" x="816" y="153">State + live SSE</text>
+  <path class="edge blue" d="M808 350 H918" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="816" y="329">architecture.mjs</text>
+  <text class="edge-label" x="816" y="343">Serves guide</text>
+  <path class="edge blue dashed" d="M1054 212 V298" marker-end="url(#ab)"/>
+  <text class="edge-label edge-file" x="1064" y="245">ui.html</text>
+  <text class="edge-label" x="1064" y="259">Opens on click</text>
 </svg>
 </main>
 </body>
