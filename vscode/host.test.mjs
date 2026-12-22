@@ -111,6 +111,55 @@ test("VS Code host attributes completed MCP calls and native instruction reads",
     assert.equal(state.live.nodes["mcp:vscode-runtime-id"], undefined);
 });
 
+test("VS Code host counts MCP calls from durable Fusion outcomes once", async (t) => {
+    const { root, sessions, addSession } = fixture(t);
+    const instruction = ".github/instructions/frontend.instructions.md";
+    mkdirSync(join(root, ".github", "instructions"), { recursive: true });
+    writeFileSync(join(root, instruction), "---\napplyTo: '**/*.tsx'\n---\n");
+    writeFileSync(join(root, ".mcp.json"), '{"mcpServers":{"docs":{"url":"https://example.test/mcp"},"docs-team":{"url":"https://example.test/mcp"}}}');
+
+    const outcome = (toolCallId, toolName) => ({ toolCallId, toolName, success: true });
+    const summary = (...toolCalls) => ({ type: "session.tool_outcomes_recorded", data: { toolCalls, fusion: { fusionId: "fusion-1", phaseId: "phase-1", phaseOutcome: "succeeded" } } });
+    addSession("live", root, "vscode-agent-host", [
+        { type: "session.tool_baseline", data: { tools: ["context7-resolve-library-id", "context7-query-docs", "unrelated-do-work"].map((name) => ({ name, deferred: false })) } },
+        { type: "user.message", data: { content: "hi" } },
+        { type: "tool.execution_start", data: { toolName: "search", toolCallId: "duplicate", mcpServerName: "docs-team" } },
+        { type: "tool.execution_complete", data: { toolCallId: "duplicate", success: true, mcpServerName: "docs-team" } },
+        summary(
+            outcome("duplicate", "docs-team-search"),
+            outcome("longest", "docs-team-query"),
+            outcome("alias", "github-mcp-list_issues"),
+            outcome("resolve", "context7-resolve-library-id"),
+            outcome("read", "view"),
+            outcome("skill", "skill"),
+            outcome("unknown", "unrelated-do-work"),
+        ),
+    ]);
+    let state;
+    const host = createHarnessHost(root, {
+        post: (message) => { if (message.type === "state") state = message.state; },
+        sessionDir: sessions, eventPollMs: 20,
+    });
+    t.after(() => host.dispose());
+
+    const instructionId = state.nodes.find((node) => node.path === join(root, instruction)).id;
+    assert.equal(state.live.nodes[instructionId], undefined);
+    assert.equal(state.live.nodes["mcp:unrelated"], undefined);
+    assert.equal(state.live.nodes["mcp:docs"], undefined);
+    assert.equal(state.live.nodes["mcp:docs-team"]?.count, 2);
+    assert.equal(state.live.nodes["mcp:github-mcp-server"]?.count, 1);
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 1);
+    assert.ok(state.nodes.some((node) => node.id === "mcp:context7"));
+
+    const events = [
+        summary(outcome("resolve", "context7-resolve-library-id"), outcome("query", "context7-query-docs")),
+        { type: "tool.execution_start", data: { toolName: "query-docs", toolCallId: "query", mcpServerName: "context7" } },
+    ];
+    appendFileSync(join(sessions, "live", "events.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    for (let i = 0; i < 50 && state.live.nodes["mcp:context7"]?.count === 1; i++) await sleep(20);
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
+});
+
 test("the shared UI keeps its script and styles under the webview CSP", () => {
     const rendered = webviewHtml(readFileSync(new URL("../ui.html", import.meta.url), "utf8"), "test-nonce");
     assert.match(rendered, /default-src 'none'; script-src 'nonce-test-nonce'/);

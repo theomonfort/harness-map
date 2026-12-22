@@ -23,7 +23,7 @@ export const BUILTIN_AGENTS = [
 
 export const BUILTIN_MCP = [["github-mcp-server", "GitHub API (built-in)"]];
 
-const MCP_ALIASES = { github: "github-mcp-server", "github-mcp": "github-mcp-server" };
+export const MCP_ALIASES = { github: "github-mcp-server", "github-mcp": "github-mcp-server" };
 
 export function norm(name) {
     return String(name || "").trim().toLowerCase().replace(/\s+/g, "-");

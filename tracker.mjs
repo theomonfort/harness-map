@@ -2,7 +2,7 @@
 // Both hosts feed it the same Copilot SDK session events.
 
 import { execFileSync } from "node:child_process";
-import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, norm } from "./scan.mjs";
+import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, MCP_ALIASES, norm } from "./scan.mjs";
 import { currentHarness, emptyUsage, loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
 import { createFusionTracker, FUSION_EVENTS } from "./fusion.mjs";
@@ -14,6 +14,7 @@ export const SESSION_NODE = "session:session";
 export const REPLAY_EVENTS = [
     "user.message", "assistant.turn_start", "assistant.turn_end", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
     "system.message", "system.notification", "tool.execution_start", "tool.execution_complete", "skill.invoked",
+    "session.tool_baseline", "session.tool_outcomes_recorded",
     "subagent.started", "subagent.completed", "subagent.failed", "subagent.selected", "subagent.deselected",
     ...FUSION_EVENTS,
 ];
@@ -37,7 +38,9 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     const taskTargets = new Map(); // task toolCallId -> agent node id (before start)
     const taskCallers = new Map(); // task toolCallId -> parent actor
     const runningParents = new Map(); // running task toolCallId -> parent actor
-    const handledToolStarts = new Set(); // toolCallIds already handled by MCP or extension attribution
+    const attributedToolCalls = new Set(); // toolCallIds already handled by MCP or extension attribution
+    const context7Tools = ["context7-resolve-library-id", "context7-query-docs"];
+    let context7InBaseline = false;
     let rootProcessing = false;
     let replaying = false;
     let selectedAgent = null;
@@ -293,6 +296,26 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         return true;
     }
 
+    function countMcpOutcomes(calls, caller) {
+        const servers = new Map(Object.entries(MCP_ALIASES));
+        for (const node of [...scanFor(sessionCwd).nodes, ...Object.values(usage.extraNodes)]) {
+            if (node.kind === "mcp" && isCopilotComponent(node)) servers.set(norm(node.name), node.name);
+        }
+        const prefixes = [...servers].sort(([a], [b]) => b.length - a.length);
+        for (const call of calls) {
+            const { toolName, toolCallId } = call || {};
+            if (typeof toolCallId !== "string" || !toolCallId || attributedToolCalls.has(toolCallId)) continue;
+            if (typeof toolName !== "string" || !toolName.includes("-")) continue;
+            const name = norm(toolName);
+            const match = prefixes.find(([prefix]) => name.length > prefix.length + 1 && name.startsWith(`${prefix}-`));
+            // A baseline has no server metadata; only recognize exact known connector tool names.
+            const server = match?.[1] ?? (context7InBaseline && context7Tools.includes(name) ? "context7" : null);
+            if (!server) continue;
+            touchMcp({ mcpConfigServerName: server }, caller);
+            attributedToolCalls.add(toolCallId);
+        }
+    }
+
     function rememberExtra(id, kind, name, info = {}) {
         if (!usage.extraNodes[id]) {
             usage.extraNodes[id] = { id, kind, name, label: info.label || name, source: info.source || "runtime", plugin: info.plugin, description: info.description || "" };
@@ -401,7 +424,6 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 runningParents.clear();
                 taskTargets.clear();
                 taskCallers.clear();
-                handledToolStarts.clear();
                 broadcastAll();
                 break;
             case "subagent.selected": {
@@ -435,17 +457,17 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 if (CANVAS_TOOLS.has(d.toolName)) {
                     const id = args.extensionId ? extensionNode(args.extensionId) : resolveCanvasOwner(args.canvasId, args.instanceId);
                     if (id) touchInstruction(id, caller);
-                    if (d.toolCallId) handledToolStarts.add(d.toolCallId);
+                    if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
                     break;
                 }
                 const toolOwners = toolOwner.get(d.toolName);
                 if (toolOwners?.size === 1) {
                     touchInstruction(toolOwners.values().next().value, caller);
-                    if (d.toolCallId) handledToolStarts.add(d.toolCallId);
+                    if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
                     break;
                 }
-                if (touchMcp(d, caller)) {
-                    if (d.toolCallId) handledToolStarts.add(d.toolCallId);
+                if (attributedToolCalls.has(d.toolCallId) || touchMcp(d, caller)) {
+                    if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
                     break;
                 }
                 if (d.toolName === "task") {
@@ -460,8 +482,19 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
             }
             case "tool.execution_complete": {
                 // VS Code can supply MCP server metadata only on completion.
-                if (handledToolStarts.delete(d.toolCallId)) break;
-                if (d.mcpConfigServerName || d.mcpServerName || d.mcpServerDisplayName) touchMcp(d, callerOf(event));
+                if (attributedToolCalls.has(d.toolCallId)) break;
+                if ((d.mcpConfigServerName || d.mcpServerName || d.mcpServerDisplayName) && touchMcp(d, callerOf(event)) && d.toolCallId) {
+                    attributedToolCalls.add(d.toolCallId);
+                }
+                break;
+            }
+            case "session.tool_baseline":
+                if (!context7InBaseline && Array.isArray(d.tools)) {
+                    context7InBaseline = context7Tools.every((name) => d.tools.some((tool) => tool?.name === name));
+                }
+                break;
+            case "session.tool_outcomes_recorded": {
+                if (Array.isArray(d.toolCalls)) countMcpOutcomes(d.toolCalls, callerOf(event));
                 break;
             }
             case "skill.invoked": {
