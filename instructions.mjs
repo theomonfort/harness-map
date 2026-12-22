@@ -125,7 +125,7 @@ export function editedPaths(toolName, args = {}) {
 }
 
 export function readPaths(toolName, args = {}) {
-    if (!["view", "read", "read_file", "readFile", "vscode_readFile", "rtk"].includes(toolName)) return [];
+    if (!["view", "read", "read_file", "readFile", "vscode_readFile", "copilot_readFile", "rtk"].includes(toolName)) return [];
     return [args.path, args.filePath, args.file_path, args.uri].flatMap((value) => {
         if (typeof value !== "string" || !value) return [];
         if (!value.startsWith("file:")) return [value];

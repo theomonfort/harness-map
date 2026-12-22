@@ -95,7 +95,8 @@ test("VS Code host attributes completed MCP calls and native instruction reads",
 
     const instructionId = state.nodes.find((node) => node.path === join(root, instruction)).id;
     assert.equal(state.live.nodes[instructionId]?.observed, 1);
-    assert.equal(state.live.nodes["mcp:context7"]?.count, 1);
+    // The subagent's prefixed call is attributed at start; its later completion must not double count.
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
     assert.equal(state.live.nodes["mcp:excalidraw"]?.count, 1);
 
     const events = [
@@ -158,6 +159,46 @@ test("VS Code host counts MCP calls from durable Fusion outcomes once", async (t
     appendFileSync(join(sessions, "live", "events.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
     for (let i = 0; i < 50 && state.live.nodes["mcp:context7"]?.count === 1; i++) await sleep(20);
     assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
+});
+
+test("VS Code host resolves bare connector tool names and client-side reads", async (t) => {
+    const { root, sessions, addSession } = fixture(t);
+    const instruction = join(root, ".github", "instructions", "frontend.instructions.md");
+    mkdirSync(join(root, ".github", "instructions"), { recursive: true });
+    writeFileSync(instruction, "---\napplyTo: '**/*.tsx'\n---\n");
+
+    addSession("live", root, "vscode-agent-host", [
+        { type: "session.tool_baseline", data: { model: "m", surface: "vscode", tools: ["view", "bash", "context7-resolve-library-id", "context7-query-docs"].map((name) => ({ name, deferred: false })) } },
+        { type: "user.message", data: { content: "hi" } },
+        { type: "assistant.message", data: { content: "", toolRequests: [{ toolCallId: "resolve", name: "context7-resolve-library-id", arguments: {} }] } },
+        { type: "tool.execution_start", data: { toolName: "resolve-library-id", toolCallId: "resolve", arguments: { libraryName: "react" } } },
+        { type: "tool.execution_complete", data: { toolCallId: "resolve", success: true } },
+        { type: "tool.execution_start", data: { toolName: "query-docs", toolCallId: "query", arguments: {} } },
+        { type: "tool.execution_complete", data: { toolName: "query-docs", toolCallId: "query", success: true } },
+        { type: "tool.execution_start", data: { toolName: "view", toolCallId: "view", arguments: { path: join(root, "src", "app.tsx") } } },
+        { type: "external_tool.requested", data: { requestId: "req-1", toolCallId: "read", toolName: "read_file", arguments: { filePath: instruction, startLine: 1, endLine: 40 } } },
+        { type: "external_tool.completed", data: { requestId: "req-1" } },
+        { type: "session.tool_outcomes_recorded", data: { toolCalls: [
+            { toolCallId: "resolve", toolName: "context7-resolve-library-id", success: true },
+            { toolCallId: "query", toolName: "query-docs", success: true },
+        ] } },
+    ]);
+    let state;
+    const host = createHarnessHost(root, {
+        post: (message) => { if (message.type === "state") state = message.state; },
+        sessionDir: sessions, eventPollMs: 20,
+    });
+    t.after(() => host.dispose());
+
+    const instructionId = state.nodes.find((node) => node.path === instruction).id;
+    const mcpCounts = () => Object.fromEntries(Object.entries(state.live.nodes).filter(([id]) => id.startsWith("mcp:")).map(([id, u]) => [id, u.count]));
+    assert.equal(state.live.nodes[instructionId]?.observed, 1);
+    assert.deepEqual(mcpCounts(), { "mcp:context7": 2 });
+
+    appendFileSync(join(sessions, "live", "events.jsonl"),
+        JSON.stringify({ type: "external_tool.requested", data: { requestId: "req-2", toolCallId: "query-2", toolName: "query-docs", arguments: {} } }) + "\n");
+    for (let i = 0; i < 50 && state.live.nodes["mcp:context7"]?.count !== 3; i++) await sleep(20);
+    assert.deepEqual(mcpCounts(), { "mcp:context7": 3 });
 });
 
 test("the shared UI keeps its script and styles under the webview CSP", () => {

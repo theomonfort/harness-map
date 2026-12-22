@@ -14,7 +14,7 @@ export const SESSION_NODE = "session:session";
 export const REPLAY_EVENTS = [
     "user.message", "assistant.turn_start", "assistant.turn_end", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
     "system.message", "system.notification", "tool.execution_start", "tool.execution_complete", "skill.invoked",
-    "session.tool_baseline", "session.tool_outcomes_recorded",
+    "session.tool_baseline", "session.tool_outcomes_recorded", "external_tool.requested",
     "subagent.started", "subagent.completed", "subagent.failed", "subagent.selected", "subagent.deselected",
     ...FUSION_EVENTS,
 ];
@@ -41,6 +41,9 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     const attributedToolCalls = new Set(); // toolCallIds already handled by MCP or extension attribution
     const context7Tools = ["context7-resolve-library-id", "context7-query-docs"];
     let context7InBaseline = false;
+    const requestedToolNames = new Map(); // toolCallId -> tool name the model requested (may carry the server prefix)
+    const baselineTools = new Set(); // normalized tool names offered to the model
+    const learnedServers = new Map(); // normalized server prefix -> server name, learned from prefixed tool names
     let rootProcessing = false;
     let replaying = false;
     let selectedAgent = null;
@@ -296,23 +299,55 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         return true;
     }
 
-    function countMcpOutcomes(calls, caller) {
+    // Connector tools can run under a bare name (query-docs) while the model saw the prefixed one
+    // (context7-query-docs). Resolve the server from the request, a known prefix, or the baseline.
+    function serverForTool(toolName, toolCallId) {
+        const name = norm(typeof toolName === "string" ? toolName : "");
+        const requested = norm(requestedToolNames.get(toolCallId));
+        if (!name && !requested) return null;
         const servers = new Map(Object.entries(MCP_ALIASES));
         for (const node of [...scanFor(sessionCwd).nodes, ...Object.values(usage.extraNodes)]) {
             if (node.kind === "mcp" && isCopilotComponent(node)) servers.set(norm(node.name), node.name);
         }
+        for (const [key, server] of learnedServers) if (!servers.has(key)) servers.set(key, server);
         const prefixes = [...servers].sort(([a], [b]) => b.length - a.length);
+        const byPrefix = (n) => n && prefixes.find(([prefix]) => n.length > prefix.length + 1 && n.startsWith(`${prefix}-`))?.[1];
+        const learn = (prefixed, bare) => {
+            const prefix = prefixed.slice(0, prefixed.length - bare.length - 1);
+            const server = servers.get(prefix) || prefix;
+            if (!learnedServers.has(prefix)) learnedServers.set(prefix, server);
+            return server;
+        };
+        if (name && requested && requested !== name && requested.endsWith(`-${name}`)) return learn(requested, name);
+        const known = byPrefix(name) || byPrefix(requested);
+        if (known) return known;
+        // Builtins such as view are offered under their own name, so only unlisted names are matched.
+        if (name && baselineTools.size && !baselineTools.has(name)) {
+            const owners = [...baselineTools].filter((tool) => tool.length > name.length + 1 && tool.endsWith(`-${name}`));
+            if (owners.length === 1) return learn(owners[0], name);
+        }
+        // A baseline has no server metadata; only recognize exact known connector tool names.
+        return context7InBaseline && context7Tools.includes(name) ? "context7" : null;
+    }
+
+    // Counts an MCP tool call once per toolCallId, whichever event identifies it first.
+    function attributeMcpCall(data, caller, toolName = data.toolName) {
+        const id = typeof data.toolCallId === "string" && data.toolCallId ? data.toolCallId : null;
+        if (id && attributedToolCalls.has(id)) return true;
+        let counted = !!(data.mcpConfigServerName || data.mcpServerName || data.mcpServerDisplayName) && touchMcp(data, caller);
+        if (!counted) {
+            const server = serverForTool(toolName, id);
+            if (server) counted = touchMcp({ mcpConfigServerName: server }, caller);
+        }
+        if (counted && id) attributedToolCalls.add(id);
+        return counted;
+    }
+
+    function countMcpOutcomes(calls, caller) {
         for (const call of calls) {
             const { toolName, toolCallId } = call || {};
-            if (typeof toolCallId !== "string" || !toolCallId || attributedToolCalls.has(toolCallId)) continue;
-            if (typeof toolName !== "string" || !toolName.includes("-")) continue;
-            const name = norm(toolName);
-            const match = prefixes.find(([prefix]) => name.length > prefix.length + 1 && name.startsWith(`${prefix}-`));
-            // A baseline has no server metadata; only recognize exact known connector tool names.
-            const server = match?.[1] ?? (context7InBaseline && context7Tools.includes(name) ? "context7" : null);
-            if (!server) continue;
-            touchMcp({ mcpConfigServerName: server }, caller);
-            attributedToolCalls.add(toolCallId);
+            if (typeof toolCallId !== "string" || !toolCallId || typeof toolName !== "string") continue;
+            attributeMcpCall({ toolCallId }, caller, toolName);
         }
     }
 
@@ -382,6 +417,9 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 broadcastAll();
                 break;
             case "assistant.message":
+                for (const request of Array.isArray(d.toolRequests) ? d.toolRequests : []) {
+                    if (typeof request?.toolCallId === "string" && typeof request.name === "string") requestedToolNames.set(request.toolCallId, request.name);
+                }
                 if (!event.agentId && ["final", "final_answer"].includes(d.phase)) {
                     rootProcessing = false;
                     broadcastAll();
@@ -466,10 +504,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                     if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
                     break;
                 }
-                if (attributedToolCalls.has(d.toolCallId) || touchMcp(d, caller)) {
-                    if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
-                    break;
-                }
+                if (attributeMcpCall(d, caller)) break;
                 if (d.toolName === "task") {
                     const id = agentNodeFor(args.agent_type);
                     if (id) {
@@ -482,15 +517,20 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
             }
             case "tool.execution_complete": {
                 // VS Code can supply MCP server metadata only on completion.
-                if (attributedToolCalls.has(d.toolCallId)) break;
-                if ((d.mcpConfigServerName || d.mcpServerName || d.mcpServerDisplayName) && touchMcp(d, callerOf(event)) && d.toolCallId) {
-                    attributedToolCalls.add(d.toolCallId);
-                }
+                attributeMcpCall(d, callerOf(event));
+                break;
+            }
+            // VS Code client-side tools (its file reads, connector tools) are requested outside tool.execution_start.
+            case "external_tool.requested": {
+                const caller = callerOf(event);
+                for (const p of readPaths(d.toolName, d.arguments || {})) for (const id of instr.readBy(p)) touchInstruction(id, caller);
+                attributeMcpCall(d, caller);
                 break;
             }
             case "session.tool_baseline":
-                if (!context7InBaseline && Array.isArray(d.tools)) {
-                    context7InBaseline = context7Tools.every((name) => d.tools.some((tool) => tool?.name === name));
+                if (Array.isArray(d.tools)) {
+                    for (const tool of d.tools) if (typeof tool?.name === "string" && tool.name) baselineTools.add(norm(tool.name));
+                    context7InBaseline = context7Tools.every((name) => baselineTools.has(name));
                 }
                 break;
             case "session.tool_outcomes_recorded": {
