@@ -4,6 +4,10 @@
   "description": "Explore a local repository's agent harness in VS Code.",
   "version": "1.1.0",
   "publisher": "theomonfort",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/theomonfort/harness-map.git"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -15,6 +19,7 @@
     },
     "virtualWorkspaces": false
   },
+  "activationEvents": ["onStartupFinished"],
   "contributes": {
     "commands": [
       {
@@ -22,6 +27,17 @@
         "category": "Harness Map",
         "title": "Open"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Harness Map",
+      "properties": {
+        "harnessMap.openOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Open Harness Map automatically when this workspace window starts."
+        }
+      }
+    }
   }
 }

@@ -1,0 +1,7 @@
+.github/**
+.gitignore
+**/*.test.mjs
+*.vsix
+com.github.copilot/**
+extension.mjs
+plugin.json

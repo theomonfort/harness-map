@@ -16,7 +16,7 @@ async function workspaceFolder() {
     return selected?.folder;
 }
 
-function activate(context) {
+function createOpen(context) {
     const panels = new Map();
     const architecturePanels = new Map();
 
@@ -96,14 +96,31 @@ function activate(context) {
     }
 
     context.subscriptions.push(
-        vscode.commands.registerCommand("harnessMap.open", () => open().catch((error) => {
-            void vscode.window.showErrorMessage(`Harness Map: ${error.message}`);
-        })),
         vscode.workspace.onDidChangeWorkspaceFolders(({ removed }) => {
             for (const folder of removed) panels.get(folder.uri.toString())?.dispose();
         }),
         { dispose: () => { for (const panel of [...panels.values(), ...architecturePanels.values()]) panel.dispose(); } },
     );
+    return open;
+}
+
+function activate(context) {
+    let open;
+    const openCommand = async () => {
+        try {
+            open ??= createOpen(context);
+            await open();
+        } catch (error) {
+            void vscode.window.showErrorMessage(`Harness Map: ${error.message}`);
+        }
+    };
+    context.subscriptions.push(vscode.commands.registerCommand("harnessMap.open", openCommand));
+
+    if (vscode.workspace.getConfiguration("harnessMap").get("openOnStartup") &&
+        vscode.workspace.isTrusted &&
+        vscode.workspace.workspaceFolders?.some(({ uri }) => uri.scheme === "file")) {
+        void openCommand();
+    }
 }
 
 module.exports = { activate };

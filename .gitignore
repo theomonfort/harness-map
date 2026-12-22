@@ -1,5 +1,6 @@
 *
 !.gitignore
+!.vscodeignore
 !LICENSE
 !README.md
 !plugin.json

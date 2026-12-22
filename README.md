@@ -54,6 +54,9 @@ the panel shows the inventory and "No agent session". **Open in Editor** and
 changing configuration. Fusion shows the model mode recorded in the session log.
 It needs VS Code 1.90 or later, no package install, and no local server.
 
+Package a VSIX with `npx --yes @vscode/vsce package`.
+Set `harnessMap.openOnStartup` to `true` to open the panel automatically when the workspace starts (off by default).
+
 ## What it does
 
 - **Repository link:** The repository name in the header links to the
