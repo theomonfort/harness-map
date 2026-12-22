@@ -6,7 +6,8 @@ import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, re
 import { isAbsolute, join, relative, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { COPILOT_HOME } from "../scan.mjs";
-import { createTracker } from "../tracker.mjs";
+import { createTracker, TOOL_CALL_EVENT } from "../tracker.mjs";
+import { CALLS_DIR } from "../usage.mjs";
 import { createWorkflowService, workflowDefinition } from "../workflows.mjs";
 import { createCloudAgentService } from "../cloud.mjs";
 import { ARCHITECTURE_PATH, architectureDocument } from "../architecture.mjs";
@@ -123,6 +124,7 @@ export function createHarnessHost(folder, {
     post,
     findSessions,
     sessionDir = SESSION_STATE,
+    callsDir = CALLS_DIR,
     eventPollMs = 500,
     sessionPollMs = 2000,
 } = {}) {
@@ -130,7 +132,13 @@ export function createHarnessHost(folder, {
     const find = findSessions || createSessionFinder(root, { dir: sessionDir });
     const workflows = createWorkflowService(root);
     const cloud = createCloudAgentService(root);
-    let tracker, session = null, readEvents = null, workflowSnapshot, stateTimer, disposed = false;
+    let tracker, session = null, readEvents = null, readCalls = null, workflowSnapshot, stateTimer, disposed = false;
+
+    // Session log events, then hook records from the extension (calls rolled back by Fusion).
+    function readNew() {
+        if (!readEvents) return [];
+        return [...readEvents(), ...readCalls().filter((event) => event.type === TOOL_CALL_EVENT)];
+    }
 
     function publish() {
         if (disposed) return;
@@ -159,8 +167,9 @@ export function createHarnessHost(folder, {
         tracker = createTracker({ cwd: root, persist: false, countReplay: true, onChange: schedulePublish, scanOptions: { requireRepoRoot: true } });
         tracker.start(session?.id);
         readEvents = session ? createEventTail(join(sessionDir, session.id, "events.jsonl")) : null;
+        readCalls = session ? createEventTail(join(callsDir, `${session.id}.jsonl`)) : null;
         if (readEvents) {
-            tracker.replay(readEvents());
+            tracker.replay(readNew());
             // Idle events are not persisted, so an open turn in the log is still running.
             if (tracker.processing) tracker.fusion.resumeLatest();
         }
@@ -175,7 +184,7 @@ export function createHarnessHost(folder, {
     follow(find()[0]);
     const eventTimer = setInterval(() => {
         if (!readEvents) return;
-        for (const event of readEvents()) tracker.onEvent(event);
+        for (const event of readNew()) tracker.onEvent(event);
     }, eventPollMs);
     const sessionTimer = setInterval(checkSessions, sessionPollMs);
 

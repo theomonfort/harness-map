@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { createEventTail, createHarnessHost, createSessionFinder, webviewHtml } from "./host.mjs";
+import { toolCallEvent } from "../tracker.mjs";
 
 function fixture(t) {
     const temp = realpathSync(mkdtempSync(join(tmpdir(), "harness-map-vscode-")));
@@ -199,6 +200,70 @@ test("VS Code host resolves bare connector tool names and client-side reads", as
         JSON.stringify({ type: "external_tool.requested", data: { requestId: "req-2", toolCallId: "query-2", toolName: "query-docs", arguments: {} } }) + "\n");
     for (let i = 0; i < 50 && state.live.nodes["mcp:context7"]?.count !== 3; i++) await sleep(20);
     assert.deepEqual(mcpCounts(), { "mcp:context7": 3 });
+});
+
+test("VS Code host counts hook-only Fusion calls once alongside committed events", async (t) => {
+    const { temp, root, sessions, addSession } = fixture(t);
+    const callsDir = join(temp, "calls");
+    mkdirSync(callsDir);
+    const instructions = join(root, ".github", "instructions");
+    mkdirSync(instructions, { recursive: true });
+    const frontend = join(instructions, "frontend.instructions.md");
+    const backend = join(instructions, "backend.instructions.md");
+    writeFileSync(frontend, "---\napplyTo: '**/*.tsx'\n---\n");
+    writeFileSync(backend, "---\napplyTo: '**/*.go'\n---\n");
+    mkdirSync(join(root, ".github", "skills", "demo-skill"), { recursive: true });
+    writeFileSync(join(root, ".github", "skills", "demo-skill", "SKILL.md"), "---\nname: demo-skill\ndescription: Demo\n---\nBody\n");
+    mkdirSync(join(root, ".vscode"));
+    writeFileSync(join(root, ".vscode", "mcp.json"), '{"servers":{"context7":{"url":"https://example.test/mcp"}}}');
+
+    // The committed primary pass, as written to events.jsonl at commit.
+    addSession("live", root, "vscode-agent-host", [
+        { type: "user.message", data: { content: "hi" } },
+        { type: "tool.execution_start", data: { toolName: "skill", toolCallId: "s1", arguments: { skill: "demo-skill" } } },
+        { type: "skill.invoked", data: { name: "demo-skill", source: "project" } },
+        { type: "tool.execution_start", data: { toolName: "view", toolCallId: "v1", arguments: { path: frontend } } },
+        { type: "tool.execution_start", data: { toolName: "context7-query-docs", toolCallId: "m1", arguments: {} } },
+    ]);
+    // Hook records for the same calls, plus a rolled-back repair pass and judge read that never reached the log.
+    const hookCalls = [
+        { toolName: "skill", toolArgs: { skill: "demo-skill" } },
+        { toolName: "view", toolArgs: { path: ".github/instructions/frontend.instructions.md" }, workingDirectory: root },
+        { toolName: "context7-query-docs", toolArgs: { libraryId: "/vercel/next.js", query: "secret question" } },
+        { toolName: "skill", toolArgs: { skill: "demo-skill" } },
+        { toolName: "context7-query-docs", toolArgs: {} },
+        { toolName: "view", toolArgs: { path: backend } },
+        { toolName: "view", toolArgs: { path: join(root, "src", "app.tsx") } },
+        { toolName: "bash", toolArgs: { command: "cat .env" } },
+    ].map((input) => toolCallEvent({ sessionId: "live", timestamp: new Date(), ...input }));
+    writeFileSync(join(callsDir, "live.jsonl"), hookCalls.map((event) => JSON.stringify(event)).join("\n") + "\n");
+
+    const stored = readFileSync(join(callsDir, "live.jsonl"), "utf8");
+    assert.doesNotMatch(stored, /secret question|cat \.env|app\.tsx/);
+    assert.equal(hookCalls[1].data.paths[0], frontend);
+
+    let state;
+    const host = createHarnessHost(root, {
+        post: (message) => { if (message.type === "state") state = message.state; },
+        sessionDir: sessions, callsDir, eventPollMs: 20,
+    });
+    t.after(() => host.dispose());
+    const idOf = (path) => state.nodes.find((node) => node.path === path).id;
+    assert.equal(state.live.nodes["skill:demo-skill"]?.count, 2);
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
+    assert.equal(state.live.nodes[idOf(frontend)]?.observed, 1);
+    assert.equal(state.live.nodes[idOf(backend)]?.observed, 1);
+
+    // Live: in the app the staged start arrives before the hook; neither order double counts.
+    appendFileSync(join(sessions, "live", "events.jsonl"), [
+        { type: "user.message", data: { content: "next" } },
+        { type: "tool.execution_start", data: { toolName: "context7-query-docs", toolCallId: "m2", arguments: {} } },
+        { type: "tool.execution_start", data: { toolName: "context7-query-docs", toolCallId: "m2", arguments: {} } },
+    ].map((event) => JSON.stringify(event)).join("\n") + "\n");
+    appendFileSync(join(callsDir, "live.jsonl"), JSON.stringify(toolCallEvent({ toolName: "context7-query-docs", toolArgs: {} })) + "\n");
+    for (let i = 0; i < 50 && state.live.nodes["mcp:context7"]?.count !== 3; i++) await sleep(20);
+    await sleep(100);
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 3);
 });
 
 test("the shared UI keeps its script and styles under the webview CSP", () => {

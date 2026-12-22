@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { currentHarness } from "./usage.mjs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCallLog, currentHarness } from "./usage.mjs";
 
 test("inventory keeps only current components and this session's runtime-only nodes", () => {
     const scanNodes = [
@@ -38,4 +41,21 @@ test("inventory keeps only current components and this session's runtime-only no
     assert.deepEqual(Object.keys(shown.edges), ["session:session|agent:explore"]);
     assert.equal(shown.sessions, 4);
     assert.ok(history.nodes["agent:coder"] && history.extraNodes["agent:designer"], "persisted history is not modified");
+});
+
+test("call log appends in order and prunes old session files", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-map-calls-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const old = join(dir, "old.jsonl");
+    writeFileSync(old, "{}\n");
+    const recent = join(dir, "recent.jsonl");
+    writeFileSync(recent, "{}\n");
+    const longAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+    utimesSync(old, longAgo, longAgo);
+    const log = createCallLog("current", { dir });
+    log.append({ n: 1 });
+    await log.append({ n: 2 });
+    assert.deepEqual(readFileSync(log.file, "utf8").trim().split("\n").map((line) => JSON.parse(line).n), [1, 2]);
+    assert.equal(existsSync(old), false);
+    assert.equal(existsSync(recent), true);
 });

@@ -2,6 +2,7 @@
 // Both hosts feed it the same Copilot SDK session events.
 
 import { execFileSync } from "node:child_process";
+import { isAbsolute, join } from "node:path";
 import { scanHarness, resolveRepo, nodeId, extensionNodeId, isCopilotComponent, MCP_ALIASES, norm } from "./scan.mjs";
 import { currentHarness, emptyUsage, loadHistory, loadSessionUsage, saveSessionUsage } from "./usage.mjs";
 import { createInstructionTracker, editedPaths, readPaths, priorEvents } from "./instructions.mjs";
@@ -10,6 +11,24 @@ import { parseGitHubRemote } from "./workflows.mjs";
 import { architectureDocument } from "./architecture.mjs";
 
 export const SESSION_NODE = "session:session";
+export const TOOL_CALL_EVENT = "harness_map.tool_call";
+
+// Compact record of an onPreToolUse hook call: the tool name, markdown paths it reads
+// (instruction files) and the skill name. No other arguments or file contents are kept.
+export function toolCallEvent(input) {
+    const toolName = typeof input?.toolName === "string" ? input.toolName : "";
+    if (!toolName) return null;
+    const args = input.toolArgs && typeof input.toolArgs === "object" ? input.toolArgs : {};
+    const base = typeof input.workingDirectory === "string" ? input.workingDirectory : "";
+    const paths = readPaths(toolName, args)
+        .map((p) => (isAbsolute(p) || !base ? p : join(base, p)))
+        .filter((p) => /\.md$/i.test(p));
+    const time = input.timestamp instanceof Date ? input.timestamp : new Date(input.timestamp || Date.now());
+    const data = { toolName };
+    if (paths.length) data.paths = paths;
+    if (toolName === "skill" && typeof args.skill === "string") data.skill = args.skill;
+    return { type: TOOL_CALL_EVENT, timestamp: Number.isNaN(time.getTime()) ? new Date().toISOString() : time.toISOString(), data };
+}
 
 export const REPLAY_EVENTS = [
     "user.message", "assistant.turn_start", "assistant.turn_end", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
@@ -44,6 +63,8 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     const requestedToolNames = new Map(); // toolCallId -> tool name the model requested (may carry the server prefix)
     const baselineTools = new Set(); // normalized tool names offered to the model
     const learnedServers = new Map(); // normalized server prefix -> server name, learned from prefixed tool names
+    const sightings = new Map(); // "caller|target" -> { hook, event } sighting counts
+    const seenStarts = new Set(); // tool.execution_start toolCallIds, re-emitted when a Fusion pass commits
     let rootProcessing = false;
     let replaying = false;
     let selectedAgent = null;
@@ -282,7 +303,19 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         return id;
     }
 
-    function touchMcp(data, caller) {
+    // The pre-tool hook sees calls in Fusion passes that may be rolled back and never reach the
+    // event log; events see calls the hook may miss. The hook has no toolCallId, so each
+    // caller/target counts max(hook sightings, event sightings) over the session.
+    function sighted(source, caller, key) {
+        if (replaying && !countReplay) return true; // replayed usage is already persisted
+        const k = `${caller}|${key}`;
+        const seen = sightings.get(k) || { hook: 0, event: 0 };
+        seen[source] += 1;
+        sightings.set(k, seen);
+        return seen[source] > seen[source === "hook" ? "event" : "hook"];
+    }
+
+    function touchMcp(data, caller, sightingSource = "event") {
         const { mcpConfigServerName, mcpServerName, mcpServerDisplayName, mcpConfigSource } = data;
         const known = (name) => {
             if (!name) return false;
@@ -295,7 +328,8 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
             mcpServerName;
         if (!norm(server)) return false;
         const source = { user: "user", workspace: "repo", plugin: "plugin", builtin: "builtin" }[mcpConfigSource] || "runtime";
-        touch(nodeId("mcp", server), caller, ["mcp", server, { source, label: mcpServerDisplayName || server }]);
+        const id = nodeId("mcp", server);
+        if (sighted(sightingSource, caller, id)) touch(id, caller, ["mcp", server, { source, label: mcpServerDisplayName || server }]);
         return true;
     }
 
@@ -483,7 +517,13 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 }
                 if (d.model) model = d.model;
                 const caller = callerOf(event);
-                for (const p of readPaths(d.toolName, d.arguments || {})) for (const id of instr.readBy(p)) touchInstruction(id, caller);
+                const repeated = typeof d.toolCallId === "string" && d.toolCallId && seenStarts.has(d.toolCallId);
+                if (typeof d.toolCallId === "string" && d.toolCallId) seenStarts.add(d.toolCallId);
+                if (!repeated) {
+                    for (const p of readPaths(d.toolName, d.arguments || {})) {
+                        for (const id of instr.readBy(p)) if (sighted("event", caller, `${id}|${d.toolName}`)) touchInstruction(id, caller);
+                    }
+                }
                 for (const p of editedPaths(d.toolName, d.arguments || {})) {
                     for (const id of instr.appliesTo(p)) {
                         if (matchingInstructions.has(id)) continue;
@@ -523,7 +563,9 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
             // VS Code client-side tools (its file reads, connector tools) are requested outside tool.execution_start.
             case "external_tool.requested": {
                 const caller = callerOf(event);
-                for (const p of readPaths(d.toolName, d.arguments || {})) for (const id of instr.readBy(p)) touchInstruction(id, caller);
+                for (const p of readPaths(d.toolName, d.arguments || {})) {
+                    for (const id of instr.readBy(p)) if (sighted("event", caller, `${id}|${d.toolName}`)) touchInstruction(id, caller);
+                }
                 attributeMcpCall(d, caller);
                 break;
             }
@@ -539,7 +581,27 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
             }
             case "skill.invoked": {
                 const src = { project: "repo", inherited: "repo", "personal-copilot": "user", "personal-agents": "user", "personal-claude": "user", plugin: "plugin", builtin: "builtin" }[d.source] || "runtime";
-                touch(nodeId("skill", d.name), callerOf(event), ["skill", d.name, { source: src, plugin: d.pluginName, description: d.description }]);
+                const caller = callerOf(event);
+                const id = nodeId("skill", d.name);
+                if (sighted("event", caller, id)) touch(id, caller, ["skill", d.name, { source: src, plugin: d.pluginName, description: d.description }]);
+                break;
+            }
+            // Written by this extension's onPreToolUse hook (see toolCallEvent), not by the runtime.
+            case TOOL_CALL_EVENT: {
+                if (event.agentId) break;
+                const caller = SESSION_NODE;
+                const name = typeof d.toolName === "string" ? d.toolName : "";
+                const paths = Array.isArray(d.paths) ? d.paths.filter((p) => typeof p === "string") : [];
+                for (const p of paths) {
+                    for (const id of instr.readBy(p)) if (sighted("hook", caller, `${id}|${name}`)) touchInstruction(id, caller);
+                }
+                if (name === "skill" && typeof d.skill === "string" && d.skill) {
+                    const id = nodeId("skill", d.skill);
+                    if (sighted("hook", caller, id)) touch(id, caller, ["skill", d.skill, { source: "runtime" }]);
+                } else if (name && !paths.length) {
+                    const server = serverForTool(name, null);
+                    if (server) touchMcp({ mcpConfigServerName: server }, caller, "hook");
+                }
                 break;
             }
             case "subagent.started": {

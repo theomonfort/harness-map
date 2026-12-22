@@ -2,10 +2,46 @@
 // never write the same file; history is the merge of all files for a repo.
 
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFile, mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { COPILOT_HOME } from "./scan.mjs";
 
 export const ARTIFACTS_DIR = join(COPILOT_HOME, "extensions", "harness-map", "artifacts", "usage");
+// Per-session onPreToolUse records, tailed by the VS Code panel next to events.jsonl.
+export const CALLS_DIR = join(COPILOT_HOME, "extensions", "harness-map", "artifacts", "calls");
+const CALLS_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const CALLS_MAX_BYTES = 2 * 1024 * 1024;
+
+// Appends records off the tool-call path, in order. Failures only stop recording.
+export function createCallLog(sessionId, { dir = CALLS_DIR, now = Date.now } = {}) {
+    const file = join(dir, `${sessionId}.jsonl`);
+    let size = 0, chain = mkdir(dir, { recursive: true })
+        .then(() => stat(file).then((s) => { size = s.size; }, () => {}))
+        .then(async () => {
+            for (const name of await readdir(dir)) {
+                if (!name.endsWith(".jsonl") || name === `${sessionId}.jsonl`) continue;
+                const path = join(dir, name);
+                try {
+                    if (now() - (await stat(path)).mtimeMs > CALLS_MAX_AGE_MS) await unlink(path);
+                } catch {
+                    // Another session may prune it at the same time.
+                }
+            }
+        })
+        .catch(() => { size = Infinity; });
+    return {
+        file,
+        append(record) {
+            const line = JSON.stringify(record) + "\n";
+            chain = chain.then(async () => {
+                if (size + line.length > CALLS_MAX_BYTES) return;
+                size += line.length;
+                await appendFile(file, line);
+            }).catch(() => { size = Infinity; });
+            return chain;
+        },
+    };
+}
 
 function repoDir(repoHash) {
     return join(ARTIFACTS_DIR, repoHash);

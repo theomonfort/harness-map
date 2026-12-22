@@ -9,7 +9,8 @@ import { join, dirname, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { resolveRepo } from "./scan.mjs";
-import { createTracker } from "./tracker.mjs";
+import { createTracker, toolCallEvent } from "./tracker.mjs";
+import { createCallLog } from "./usage.mjs";
 import { createWorkflowService, workflowDefinition } from "./workflows.mjs";
 import { createCloudAgentService } from "./cloud.mjs";
 import { architectureDocument, startArchitectureServer } from "./architecture.mjs";
@@ -22,6 +23,27 @@ const tracker = createTracker({
     currentModel: () => session.rpc.model.getCurrent(),
 });
 const { sessionCwd, ownRepo, fusion, buildState, scanFor } = tracker;
+
+// Fusion passes can be rolled back before their tool events reach the session log,
+// but the pre-tool hook still sees each call. It only observes: never blocks or changes a call.
+let callLog = null;
+const pendingCalls = [];
+function onPreToolUse(input, invocation) {
+    try {
+        // Subagent calls carry their own runtime session id; their events already name the agent.
+        if (input?.sessionId && invocation?.sessionId && input.sessionId !== invocation.sessionId) return;
+        const event = toolCallEvent(input);
+        if (!event) return;
+        if (!callLog) {
+            if (pendingCalls.length < 200) pendingCalls.push(event);
+            return;
+        }
+        tracker.onEvent(event);
+        void callLog.append(event);
+    } catch {
+        // Observation only.
+    }
+}
 
 // ---- per-instance loopback servers with SSE --------------------------------------
 
@@ -326,6 +348,7 @@ function summarize(state) {
 }
 
 session = await joinSession({
+    hooks: { onPreToolUse },
     canvases: {
         definitions: [
             createCanvas({
@@ -422,4 +445,9 @@ tracker.start(session.sessionId);
 tracker.restore();
 // Keep this extension eager: its session.on observer must run before canvas activation.
 session.on(tracker.onEvent);
+callLog = createCallLog(session.sessionId);
+for (const event of pendingCalls.splice(0)) {
+    tracker.onEvent(event);
+    void callLog.append(event);
+}
 void tracker.refreshFusionSelection();
