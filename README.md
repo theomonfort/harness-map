@@ -1,12 +1,12 @@
 # Harness Map
 
 A Copilot canvas that maps a repository's agent tooling and shows which
-components Copilot was observed using. The same extension also runs as a
-panel in desktop VS Code (see [Try in desktop VS Code](#try-in-desktop-vs-code)).
+components Copilot was observed using. The same extension also runs as a panel
+in VS Code, including Codespaces.
 
 ![Harness Map's Local Harness view showing agents, instructions, skills, and MCP servers in a demo repository.](assets/preview.png)
 
-## Install and open
+## Install in the GitHub Copilot app
 
 You'll need the GitHub Copilot app with canvas support. No npm dependencies
 are needed.
@@ -29,48 +29,41 @@ already have a Git or chezmoi install, see [Maintenance](#maintenance).
 Enable only one installation at a time. If you switch to the marketplace
 plugin, disable the standalone extension and keep its `artifacts` directory.
 
-Restart your Copilot session or reload extensions. In a Copilot session for
-the repository you want to inspect, ask Copilot to "Open Harness Map."
+Reload extensions or start a new Copilot session (also after each update). In
+a session for the repository you want to inspect, ask Copilot to "Open Harness
+Map."
 
-## Try in desktop VS Code
+## Install in VS Code
 
-VS Code agent sessions run on the same Copilot runtime as the app and write the
-same session event log, so Harness Map can follow them from a VS Code panel.
-From this checkout, launch a local Extension Development Host, passing the root
-of the repository you want to inspect (use `"$PWD"` to try this checkout):
+Harness Map runs as a VS Code panel (VS Code 1.90 or later), on the desktop or
+in a Codespace. Package and install it from a checkout of this repository:
+
+```sh
+npx --yes @vscode/vsce package
+code --install-extension harness-map-*.vsix
+```
+
+Run **Developer: Reload Window**, open the repository you want to inspect as a
+trusted workspace folder, then run **Harness Map: Open** from the Command
+Palette. To open the panel automatically when the window starts, set
+`"harnessMap.openOnStartup": true` (off by default). After updating, package and
+install again, then reload the window.
+
+The panel has the same views as the canvas. It follows the newest Copilot agent
+session for that repository, preferring sessions started in VS Code, and reads
+its `events.jsonl` under `$COPILOT_HOME/session-state/`. Without a recent session
+it shows the inventory and "No agent session". **Open in Editor** and
+**Architecture** open beside the panel. Click **Refresh** after changing
+configuration. To also count Copilot Fusion passes that never reach the log,
+install the Copilot app extension above in the same environment (see
+[Local data and tracking limits](#local-data-and-tracking-limits)).
+
+For development, launch an Extension Development Host from this checkout
+instead of installing a VSIX:
 
 ```sh
 code --new-window --extensionDevelopmentPath="$PWD" "/path/to/repository"
 ```
-
-In the new window, trust the folder if you know it, then run **Harness Map:
-Open** from the Command Palette. The panel has the same views as the canvas.
-It follows the newest Copilot agent session for that repository, preferring
-sessions started in VS Code, and switches when a newer one starts. Session,
-subagent, Activity, This Turn and Fusion data come from that session's
-`events.jsonl` under `$COPILOT_HOME/session-state/`, including VS Code client-side
-tool requests. Connector tools logged under a bare name (such as `query-docs`) are
-matched to their server through the prefixed name the model requested or the
-session's tool baseline. MCP activity can also come from
-Fusion tool outcomes when the tool name identifies a server. Fusion outcomes omit
-arguments, so they cannot identify a specific instruction file or skill. Fusion
-passes that are rolled back never reach the session log, so the Harness Map
-extension also registers an `onPreToolUse` hook (it only observes, never blocks a
-call). It records each call's `toolCallId`, tool name, session, calling subagent,
-the markdown files it reads, its skill name and subagent type, without other
-arguments, in
-`$COPILOT_HOME/extensions/harness-map/artifacts/calls/<session>.jsonl` (kept 14
-days, 2 MB per session). The panel reads that file too. A call reported by both
-the hook and the log counts once, matched by its `toolCallId`. This needs the
-Harness Map extension loaded in the session and a runtime whose `onPreToolUse`
-input includes `toolCallId`. Without a recent session
-the panel shows the inventory and "No agent session". **Open in Editor** and
-**Architecture** open in VS Code beside the panel. Click **Refresh** after
-changing configuration. Fusion shows the model mode recorded in the session log.
-It needs VS Code 1.90 or later, no package install, and no local server.
-
-Package a VSIX with `npx --yes @vscode/vsce package`.
-Set `harnessMap.openOnStartup` to `true` to open the panel automatically when the workspace starts (off by default).
 
 ## What it does
 
@@ -171,6 +164,19 @@ Usage history is stored under
 `$COPILOT_HOME/extensions/harness-map/artifacts/usage/` (by default,
 `~/.copilot/extensions/harness-map/artifacts/usage/`). Runtime data and lock
 files are not included in this repository or the chezmoi backup.
+
+Copilot Fusion can roll back a staged pass before its tool events reach
+`events.jsonl`. The Copilot extension therefore also registers an observe-only
+`onPreToolUse` hook (it never blocks or changes a call) and records each call's
+`toolCallId`, tool name, session, calling subagent, the markdown files it reads,
+its skill name and subagent type in
+`$COPILOT_HOME/extensions/harness-map/artifacts/calls/<session>.jsonl` (no other
+arguments or file contents, kept 14 days, 2 MB per session). The canvas and the
+VS Code panel both read it, and a call seen by the hook and the log counts once.
+This needs a runtime whose `onPreToolUse` input includes `toolCallId`. MCP use
+also comes from Fusion tool outcomes, and connector tools logged under a bare
+name (such as `query-docs`) are matched to their server through the requested
+tool name or the session's tool baseline.
 
 Instruction tracking is based on observed prompt contents, supported file-read
 events, and matching path-scoped instructions. It may miss instructions passed
