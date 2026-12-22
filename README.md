@@ -56,13 +56,14 @@ Fusion tool outcomes when the tool name identifies a server. Fusion outcomes omi
 arguments, so they cannot identify a specific instruction file or skill. Fusion
 passes that are rolled back never reach the session log, so the Harness Map
 extension also registers an `onPreToolUse` hook (it only observes, never blocks a
-call). It records each call's tool name, the markdown files it reads and its skill
-name, without other arguments, in
+call). It records each call's `toolCallId`, tool name, session, calling subagent,
+the markdown files it reads, its skill name and subagent type, without other
+arguments, in
 `$COPILOT_HOME/extensions/harness-map/artifacts/calls/<session>.jsonl` (kept 14
-days, 2 MB per session). The panel reads that file too, counting each component
-by the larger of hook and log sightings. This needs the Harness Map extension
-loaded in the session and a runtime with `onPreToolUse`; subagent calls still come
-from the log only. Without a recent session
+days, 2 MB per session). The panel reads that file too. A call reported by both
+the hook and the log counts once, matched by its `toolCallId`. This needs the
+Harness Map extension loaded in the session and a runtime whose `onPreToolUse`
+input includes `toolCallId`. Without a recent session
 the panel shows the inventory and "No agent session". **Open in Editor** and
 **Architecture** open in VS Code beside the panel. Click **Refresh** after
 changing configuration. Fusion shows the model mode recorded in the session log.

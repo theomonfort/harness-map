@@ -202,7 +202,7 @@ test("VS Code host resolves bare connector tool names and client-side reads", as
     assert.deepEqual(mcpCounts(), { "mcp:context7": 3 });
 });
 
-test("VS Code host counts hook-only Fusion calls once alongside committed events", async (t) => {
+test("VS Code host counts hook records and committed events once per toolCallId", async (t) => {
     const { temp, root, sessions, addSession } = fixture(t);
     const callsDir = join(temp, "calls");
     mkdirSync(callsDir);
@@ -217,30 +217,44 @@ test("VS Code host counts hook-only Fusion calls once alongside committed events
     mkdirSync(join(root, ".vscode"));
     writeFileSync(join(root, ".vscode", "mcp.json"), '{"servers":{"context7":{"url":"https://example.test/mcp"}}}');
 
-    // The committed primary pass, as written to events.jsonl at commit.
+    const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+    // The committed primary pass, written to events.jsonl at commit (start re-emitted for the skill call).
     addSession("live", root, "vscode-agent-host", [
-        { type: "user.message", data: { content: "hi" } },
-        { type: "tool.execution_start", data: { toolName: "skill", toolCallId: "s1", arguments: { skill: "demo-skill" } } },
-        { type: "skill.invoked", data: { name: "demo-skill", source: "project" } },
-        { type: "tool.execution_start", data: { toolName: "view", toolCallId: "v1", arguments: { path: frontend } } },
-        { type: "tool.execution_start", data: { toolName: "context7-query-docs", toolCallId: "m1", arguments: {} } },
+        { type: "user.message", timestamp: at(0), data: { content: "hi" } },
+        { type: "tool.execution_start", timestamp: at(30), data: { toolName: "skill", toolCallId: "s1", arguments: { skill: "demo-skill" } } },
+        { type: "tool.execution_start", timestamp: at(30), data: { toolName: "skill", toolCallId: "s1", arguments: { skill: "demo-skill" } } },
+        { type: "skill.invoked", timestamp: at(30), data: { name: "demo-skill", source: "project" } },
+        { type: "tool.execution_start", timestamp: at(30), data: { toolName: "view", toolCallId: "v1", arguments: { path: frontend } } },
+        { type: "tool.execution_start", timestamp: at(30), data: { toolName: "context7-query-docs", toolCallId: "m1", arguments: {} } },
+        { type: "tool.execution_start", timestamp: at(30), data: { toolName: "task", toolCallId: "t1", arguments: { agent_type: "explore", prompt: "look" } } },
+        { type: "subagent.started", timestamp: at(30), agentId: "sub-1", data: { toolCallId: "t1", agentName: "explore" } },
     ]);
-    // Hook records for the same calls, plus a rolled-back repair pass and judge read that never reached the log.
-    const hookCalls = [
-        { toolName: "skill", toolArgs: { skill: "demo-skill" } },
-        { toolName: "view", toolArgs: { path: ".github/instructions/frontend.instructions.md" }, workingDirectory: root },
-        { toolName: "context7-query-docs", toolArgs: { libraryId: "/vercel/next.js", query: "secret question" } },
-        { toolName: "skill", toolArgs: { skill: "demo-skill" } },
-        { toolName: "context7-query-docs", toolArgs: {} },
-        { toolName: "view", toolArgs: { path: backend } },
-        { toolName: "view", toolArgs: { path: join(root, "src", "app.tsx") } },
-        { toolName: "bash", toolArgs: { command: "cat .env" } },
-    ].map((input) => toolCallEvent({ sessionId: "live", timestamp: new Date(), ...input }));
-    writeFileSync(join(callsDir, "live.jsonl"), hookCalls.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    // Hook records: the same committed calls (same toolCallIds), a rolled-back repair pass
+    // (r1 to r3) and a judge read (j1) that never reached the log, and a subagent's own read.
+    const hook = (toolCallId, toolName, toolArgs, seconds, extra = {}) =>
+        toolCallEvent({ sessionId: "live", toolCallId, toolName, toolArgs, timestamp: new Date(at(seconds)), workingDirectory: root, ...extra }, "live");
+    const calls = [
+        hook("s1", "skill", { skill: "demo-skill" }, 5),
+        hook("v1", "view", { path: ".github/instructions/frontend.instructions.md" }, 6),
+        hook("m1", "context7-query-docs", { libraryId: "/vercel/next.js", query: "secret question" }, 6),
+        hook("t1", "task", { agent_type: "explore", prompt: "secret prompt" }, 7),
+        hook("r1", "skill", { skill: "demo-skill" }, 20),
+        hook("r2", "context7-query-docs", {}, 20),
+        hook("r3", "bash", { command: "cat .env" }, 21),
+        hook("j1", "view", { path: backend }, 25),
+        hook("j2", "view", { path: join(root, "src", "app.tsx") }, 25),
+        hook("a1", "view", { path: backend }, 31, { sessionId: "sub-1", agentId: "sub-1", agentType: "explore" }),
+    ];
+    writeFileSync(join(callsDir, "live.jsonl"), calls.map((event) => JSON.stringify(event)).join("\n") + "\n");
 
     const stored = readFileSync(join(callsDir, "live.jsonl"), "utf8");
-    assert.doesNotMatch(stored, /secret question|cat \.env|app\.tsx/);
-    assert.equal(hookCalls[1].data.paths[0], frontend);
+    assert.doesNotMatch(stored, /secret|cat \.env|app\.tsx|vercel/);
+    assert.deepEqual(calls[1], {
+        type: "harness_map.tool_call", timestamp: at(6), sessionId: "live",
+        data: { toolCallId: "v1", toolName: "view", paths: [frontend] },
+    });
+    assert.deepEqual(calls.at(-1).data, { toolCallId: "a1", toolName: "view", paths: [backend], callerType: "explore" });
+    assert.equal(calls.at(-1).agentId, "sub-1");
 
     let state;
     const host = createHarnessHost(root, {
@@ -249,21 +263,23 @@ test("VS Code host counts hook-only Fusion calls once alongside committed events
     });
     t.after(() => host.dispose());
     const idOf = (path) => state.nodes.find((node) => node.path === path).id;
-    assert.equal(state.live.nodes["skill:demo-skill"]?.count, 2);
-    assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
+    const count = (id) => state.live.nodes[id]?.count;
+    assert.equal(count("skill:demo-skill"), 2); // s1 + rolled-back r1; skill.invoked belongs to s1
+    assert.equal(count("mcp:context7"), 2); // m1 + rolled-back r2
+    assert.equal(count("agent:explore"), 1);
     assert.equal(state.live.nodes[idOf(frontend)]?.observed, 1);
-    assert.equal(state.live.nodes[idOf(backend)]?.observed, 1);
+    assert.equal(state.live.nodes[idOf(backend)]?.observed, 2); // judge read + the subagent's read
+    assert.equal(state.live.edges[`agent:explore|${idOf(backend)}`]?.count, 1);
 
-    // Live: in the app the staged start arrives before the hook; neither order double counts.
+    // Hook record first, then the committed start and skill.invoked in a later poll: still once.
+    appendFileSync(join(callsDir, "live.jsonl"), JSON.stringify(hook("s2", "skill", { skill: "demo-skill" }, 40)) + "\n");
+    for (let i = 0; i < 50 && count("skill:demo-skill") !== 3; i++) await sleep(20);
     appendFileSync(join(sessions, "live", "events.jsonl"), [
-        { type: "user.message", data: { content: "next" } },
-        { type: "tool.execution_start", data: { toolName: "context7-query-docs", toolCallId: "m2", arguments: {} } },
-        { type: "tool.execution_start", data: { toolName: "context7-query-docs", toolCallId: "m2", arguments: {} } },
+        { type: "tool.execution_start", timestamp: at(45), data: { toolName: "skill", toolCallId: "s2", arguments: { skill: "demo-skill" } } },
+        { type: "skill.invoked", timestamp: at(45), data: { name: "demo-skill", source: "project" } },
     ].map((event) => JSON.stringify(event)).join("\n") + "\n");
-    appendFileSync(join(callsDir, "live.jsonl"), JSON.stringify(toolCallEvent({ toolName: "context7-query-docs", toolArgs: {} })) + "\n");
-    for (let i = 0; i < 50 && state.live.nodes["mcp:context7"]?.count !== 3; i++) await sleep(20);
-    await sleep(100);
-    assert.equal(state.live.nodes["mcp:context7"]?.count, 3);
+    await sleep(150);
+    assert.equal(count("skill:demo-skill"), 3);
 });
 
 test("the shared UI keeps its script and styles under the webview CSP", () => {

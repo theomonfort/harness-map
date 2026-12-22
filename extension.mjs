@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { resolveRepo } from "./scan.mjs";
 import { createTracker, toolCallEvent } from "./tracker.mjs";
-import { createCallLog } from "./usage.mjs";
+import { createCallLog, readCallLog } from "./usage.mjs";
 import { createWorkflowService, workflowDefinition } from "./workflows.mjs";
 import { createCloudAgentService } from "./cloud.mjs";
 import { architectureDocument, startArchitectureServer } from "./architecture.mjs";
@@ -30,9 +30,7 @@ let callLog = null;
 const pendingCalls = [];
 function onPreToolUse(input, invocation) {
     try {
-        // Subagent calls carry their own runtime session id; their events already name the agent.
-        if (input?.sessionId && invocation?.sessionId && input.sessionId !== invocation.sessionId) return;
-        const event = toolCallEvent(input);
+        const event = toolCallEvent(input, invocation?.sessionId);
         if (!event) return;
         if (!callLog) {
             if (pendingCalls.length < 200) pendingCalls.push(event);
@@ -442,7 +440,7 @@ session = await joinSession({
 });
 
 tracker.start(session.sessionId);
-tracker.restore();
+tracker.restore(readCallLog(session.sessionId));
 // Keep this extension eager: its session.on observer must run before canvas activation.
 session.on(tracker.onEvent);
 callLog = createCallLog(session.sessionId);

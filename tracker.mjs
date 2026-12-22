@@ -13,21 +13,41 @@ import { architectureDocument } from "./architecture.mjs";
 export const SESSION_NODE = "session:session";
 export const TOOL_CALL_EVENT = "harness_map.tool_call";
 
-// Compact record of an onPreToolUse hook call: the tool name, markdown paths it reads
-// (instruction files) and the skill name. No other arguments or file contents are kept.
-export function toolCallEvent(input) {
-    const toolName = typeof input?.toolName === "string" ? input.toolName : "";
-    if (!toolName) return null;
-    const args = input.toolArgs && typeof input.toolArgs === "object" ? input.toolArgs : {};
-    const base = typeof input.workingDirectory === "string" ? input.workingDirectory : "";
-    const paths = readPaths(toolName, args)
+const CANVAS_TOOLS = new Set(["open_canvas", "invoke_canvas_action", "list_canvas_capabilities", "close_canvas"]);
+const str = (value) => (typeof value === "string" && value ? value : undefined);
+
+// The non-sensitive part of a tool call's arguments that attribution needs: markdown files it
+// reads (instructions), the skill name, the subagent type and canvas ids. Nothing else is kept.
+export function callTarget(toolName, args, base = "") {
+    const a = args && typeof args === "object" ? args : {};
+    const target = {};
+    const paths = readPaths(toolName, a)
         .map((p) => (isAbsolute(p) || !base ? p : join(base, p)))
         .filter((p) => /\.md$/i.test(p));
+    if (paths.length) target.paths = paths;
+    if (toolName === "skill" && str(a.skill)) target.skill = a.skill;
+    if (toolName === "task" && str(a.agent_type)) target.agentType = a.agent_type;
+    if (CANVAS_TOOLS.has(toolName)) for (const key of ["extensionId", "canvasId", "instanceId"]) if (str(a[key])) target[key] = a[key];
+    return target;
+}
+
+// Compact record of an onPreToolUse hook call. The runtime passes the call's toolCallId (the same
+// id as its tool.execution_start) and, for a subagent's call, its agentId and agentType.
+export function toolCallEvent(input, sessionId) {
+    const toolName = str(input?.toolName);
+    if (!toolName) return null;
+    const session = str(sessionId) || str(input.sessionId);
+    const agentId = str(input.agentId) || (str(input.sessionId) && input.sessionId !== session ? input.sessionId : undefined);
     const time = input.timestamp instanceof Date ? input.timestamp : new Date(input.timestamp || Date.now());
-    const data = { toolName };
-    if (paths.length) data.paths = paths;
-    if (toolName === "skill" && typeof args.skill === "string") data.skill = args.skill;
-    return { type: TOOL_CALL_EVENT, timestamp: Number.isNaN(time.getTime()) ? new Date().toISOString() : time.toISOString(), data };
+    const data = { toolCallId: str(input.toolCallId), toolName, ...callTarget(toolName, input.toolArgs, str(input.workingDirectory)) };
+    if (agentId && str(input.agentType)) data.callerType = input.agentType;
+    return {
+        type: TOOL_CALL_EVENT,
+        timestamp: Number.isNaN(time.getTime()) ? new Date().toISOString() : time.toISOString(),
+        sessionId: session,
+        ...(agentId ? { agentId } : {}),
+        data,
+    };
 }
 
 export const REPLAY_EVENTS = [
@@ -63,8 +83,10 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     const requestedToolNames = new Map(); // toolCallId -> tool name the model requested (may carry the server prefix)
     const baselineTools = new Set(); // normalized tool names offered to the model
     const learnedServers = new Map(); // normalized server prefix -> server name, learned from prefixed tool names
-    const sightings = new Map(); // "caller|target" -> { hook, event } sighting counts
-    const seenStarts = new Set(); // tool.execution_start toolCallIds, re-emitted when a Fusion pass commits
+    const handledCalls = new Set(); // toolCallIds whose skill, read, agent or extension use is counted (hook or log, first wins)
+    const pendingSkills = new Map(); // "caller|skill" -> skill calls counted this turn before their skill.invoked
+    let turnStartedAt = null; // root user.message timestamp, to keep older hook records out of This Turn
+    let quietTurn = false;
     let rootProcessing = false;
     let replaying = false;
     let selectedAgent = null;
@@ -113,7 +135,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         if (!id) return;
         const key = `${caller}|${id}`;
         if (instrTurn.has(key)) {
-            if (!contextOnly && !turnUsage.has(key)) {
+            if (!contextOnly && !quietTurn && !turnUsage.has(key)) {
                 markTurn(turnUsage, id, caller);
                 broadcastAll();
             }
@@ -125,7 +147,6 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
 
     // ---- extension usage: canvases opened/driven, open panels, declared tools -----------
 
-    const CANVAS_TOOLS = new Set(["open_canvas", "invoke_canvas_action", "list_canvas_capabilities", "close_canvas"]);
     const scannedCanvasOwners = new Map(); // canvasId -> Set<extension node id>
     const observedCanvasOwners = new Map(); // canvasId -> Set<extension node id>
     const instanceOwner = new Map(); // canvas instanceId -> extension node id
@@ -303,19 +324,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         return id;
     }
 
-    // The pre-tool hook sees calls in Fusion passes that may be rolled back and never reach the
-    // event log; events see calls the hook may miss. The hook has no toolCallId, so each
-    // caller/target counts max(hook sightings, event sightings) over the session.
-    function sighted(source, caller, key) {
-        if (replaying && !countReplay) return true; // replayed usage is already persisted
-        const k = `${caller}|${key}`;
-        const seen = sightings.get(k) || { hook: 0, event: 0 };
-        seen[source] += 1;
-        sightings.set(k, seen);
-        return seen[source] > seen[source === "hook" ? "event" : "hook"];
-    }
-
-    function touchMcp(data, caller, sightingSource = "event") {
+    function touchMcp(data, caller) {
         const { mcpConfigServerName, mcpServerName, mcpServerDisplayName, mcpConfigSource } = data;
         const known = (name) => {
             if (!name) return false;
@@ -329,7 +338,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         if (!norm(server)) return false;
         const source = { user: "user", workspace: "repo", plugin: "plugin", builtin: "builtin" }[mcpConfigSource] || "runtime";
         const id = nodeId("mcp", server);
-        if (sighted(sightingSource, caller, id)) touch(id, caller, ["mcp", server, { source, label: mcpServerDisplayName || server }]);
+        touch(id, caller, ["mcp", server, { source, label: mcpServerDisplayName || server }]);
         return true;
     }
 
@@ -385,6 +394,49 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         }
     }
 
+    // Counts what one tool call used. The same call can arrive from the onPreToolUse hook, a live
+    // tool.execution_start, the start re-emitted when a Fusion pass commits, or a VS Code client
+    // request; the toolCallId they share makes the first one count and the others no-ops.
+    function attributeCall(caller, data, target) {
+        const callId = str(data.toolCallId);
+        const fresh = !callId || !handledCalls.has(callId);
+        if (callId) handledCalls.add(callId);
+        const name = data.toolName;
+        if (fresh) {
+            for (const p of target.paths || []) for (const id of instr.readBy(p)) touchInstruction(id, caller);
+            if (target.skill) {
+                const id = nodeId("skill", target.skill);
+                const key = `${caller}|${id}`;
+                if (!quietTurn) pendingSkills.set(key, (pendingSkills.get(key) || 0) + 1);
+                touch(id, caller, ["skill", target.skill, { source: "runtime" }]);
+            }
+        }
+        if (CANVAS_TOOLS.has(name)) {
+            if (fresh) {
+                const id = target.extensionId ? extensionNode(target.extensionId) : resolveCanvasOwner(target.canvasId, target.instanceId);
+                if (id) touchInstruction(id, caller);
+            }
+            if (callId) attributedToolCalls.add(callId);
+            return;
+        }
+        const toolOwners = toolOwner.get(name);
+        if (toolOwners?.size === 1) {
+            if (fresh) touchInstruction(toolOwners.values().next().value, caller);
+            if (callId) attributedToolCalls.add(callId);
+            return;
+        }
+        // MCP keeps its own per-call record: a later event may name the server when an earlier one could not.
+        if (attributeMcpCall(data, caller, name)) return;
+        if (fresh && name === "task" && target.agentType) {
+            const id = agentNodeFor(target.agentType);
+            if (id) {
+                taskTargets.set(callId, id);
+                taskCallers.set(callId, caller);
+                touch(id, caller, ["agent", target.agentType, { source: "runtime" }]);
+            }
+        }
+    }
+
     function rememberExtra(id, kind, name, info = {}) {
         if (!usage.extraNodes[id]) {
             usage.extraNodes[id] = { id, kind, name, label: info.label || name, source: info.source || "runtime", plugin: info.plugin, description: info.description || "" };
@@ -402,8 +454,10 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     function touch(id, caller, extra, contextOnly = false) {
         if (!id || !usage) return;
         if (extra) rememberExtra(id, ...extra);
-        markTurn(turnActive, id, caller);
-        if (!contextOnly) markTurn(turnUsage, id, caller);
+        if (!quietTurn) {
+            markTurn(turnActive, id, caller);
+            if (!contextOnly) markTurn(turnUsage, id, caller);
+        }
         if (replaying && !countReplay) return;
         const now = (countReplay && eventTime) || new Date().toISOString();
         const u = (usage.nodes[id] ||= { count: 0, first: now, last: now });
@@ -441,6 +495,8 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 turnActive.add(SESSION_NODE);
                 instrTurn.clear();
                 matchingInstructions.clear();
+                pendingSkills.clear();
+                if (typeof event.timestamp === "string") turnStartedAt = event.timestamp;
                 for (const ext of openCanvasExtensions(d.transformedContent || d.content)) touchExtension(ext, SESSION_NODE);
                 broadcastAll();
                 break;
@@ -517,13 +573,6 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 }
                 if (d.model) model = d.model;
                 const caller = callerOf(event);
-                const repeated = typeof d.toolCallId === "string" && d.toolCallId && seenStarts.has(d.toolCallId);
-                if (typeof d.toolCallId === "string" && d.toolCallId) seenStarts.add(d.toolCallId);
-                if (!repeated) {
-                    for (const p of readPaths(d.toolName, d.arguments || {})) {
-                        for (const id of instr.readBy(p)) if (sighted("event", caller, `${id}|${d.toolName}`)) touchInstruction(id, caller);
-                    }
-                }
                 for (const p of editedPaths(d.toolName, d.arguments || {})) {
                     for (const id of instr.appliesTo(p)) {
                         if (matchingInstructions.has(id)) continue;
@@ -531,28 +580,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                         broadcastAll();
                     }
                 }
-                const args = d.arguments || {};
-                if (CANVAS_TOOLS.has(d.toolName)) {
-                    const id = args.extensionId ? extensionNode(args.extensionId) : resolveCanvasOwner(args.canvasId, args.instanceId);
-                    if (id) touchInstruction(id, caller);
-                    if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
-                    break;
-                }
-                const toolOwners = toolOwner.get(d.toolName);
-                if (toolOwners?.size === 1) {
-                    touchInstruction(toolOwners.values().next().value, caller);
-                    if (d.toolCallId) attributedToolCalls.add(d.toolCallId);
-                    break;
-                }
-                if (attributeMcpCall(d, caller)) break;
-                if (d.toolName === "task") {
-                    const id = agentNodeFor(args.agent_type);
-                    if (id) {
-                        taskTargets.set(d.toolCallId, id);
-                        taskCallers.set(d.toolCallId, caller);
-                        touch(id, caller, ["agent", args.agent_type, { source: "runtime" }]);
-                    }
-                }
+                attributeCall(caller, d, callTarget(d.toolName, d.arguments));
                 break;
             }
             case "tool.execution_complete": {
@@ -562,11 +590,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
             }
             // VS Code client-side tools (its file reads, connector tools) are requested outside tool.execution_start.
             case "external_tool.requested": {
-                const caller = callerOf(event);
-                for (const p of readPaths(d.toolName, d.arguments || {})) {
-                    for (const id of instr.readBy(p)) if (sighted("event", caller, `${id}|${d.toolName}`)) touchInstruction(id, caller);
-                }
-                attributeMcpCall(d, caller);
+                attributeCall(callerOf(event), d, callTarget(d.toolName, d.arguments));
                 break;
             }
             case "session.tool_baseline":
@@ -583,24 +607,31 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 const src = { project: "repo", inherited: "repo", "personal-copilot": "user", "personal-agents": "user", "personal-claude": "user", plugin: "plugin", builtin: "builtin" }[d.source] || "runtime";
                 const caller = callerOf(event);
                 const id = nodeId("skill", d.name);
-                if (sighted("event", caller, id)) touch(id, caller, ["skill", d.name, { source: src, plugin: d.pluginName, description: d.description }]);
+                const extra = ["skill", d.name, { source: src, plugin: d.pluginName, description: d.description }];
+                // skill.invoked has no toolCallId; it follows its skill call, which already counted it.
+                const key = `${caller}|${id}`;
+                const pending = pendingSkills.get(key) || 0;
+                if (pending) {
+                    pendingSkills.set(key, pending - 1);
+                    if (usage.extraNodes[id]?.source === "runtime") delete usage.extraNodes[id];
+                    rememberExtra(id, ...extra);
+                    break;
+                }
+                touch(id, caller, extra);
                 break;
             }
             // Written by this extension's onPreToolUse hook (see toolCallEvent), not by the runtime.
+            // It covers Fusion passes that are rolled back before their events reach the session log.
             case TOOL_CALL_EVENT: {
-                if (event.agentId) break;
-                const caller = SESSION_NODE;
-                const name = typeof d.toolName === "string" ? d.toolName : "";
-                const paths = Array.isArray(d.paths) ? d.paths.filter((p) => typeof p === "string") : [];
-                for (const p of paths) {
-                    for (const id of instr.readBy(p)) if (sighted("hook", caller, `${id}|${name}`)) touchInstruction(id, caller);
-                }
-                if (name === "skill" && typeof d.skill === "string" && d.skill) {
-                    const id = nodeId("skill", d.skill);
-                    if (sighted("hook", caller, id)) touch(id, caller, ["skill", d.skill, { source: "runtime" }]);
-                } else if (name && !paths.length) {
-                    const server = serverForTool(name, null);
-                    if (server) touchMcp({ mcpConfigServerName: server }, caller, "hook");
+                const caller = event.agentId && !agentIdToNode.has(event.agentId) && agentNodeFor(d.callerType)
+                    ? agentNodeFor(d.callerType)
+                    : callerOf(event);
+                // A record read after a later user message still counts, but not as this turn's activity.
+                quietTurn = !!(turnStartedAt && typeof event.timestamp === "string" && event.timestamp < turnStartedAt);
+                try {
+                    attributeCall(caller, d, d);
+                } finally {
+                    quietTurn = false;
                 }
                 break;
             }
@@ -727,8 +758,9 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         refreshFusionSelection,
         replay,
         start,
-        // Canvas extension startup: restore canvas owners and the current turn from the persisted log.
-        restore() {
+        // Canvas extension startup: restore canvas owners and the current turn from the persisted log,
+        // then this session's hook records, so calls counted before a reload are not counted again.
+        restore(calls = []) {
             for (const e of priorEvents(sessionId, ["session.canvas.recorded", "user.message"])) {
                 if (e.agentId) continue;
                 const exts = e.type === "user.message" ? openCanvasExtensions(e.data?.transformedContent || e.data?.content) : [e.data?.extensionId];
@@ -742,6 +774,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 }
             }
             replay(priorEvents(sessionId, REPLAY_EVENTS));
+            replay(calls.filter((event) => event?.type === TOOL_CALL_EVENT));
             // A reload mid-turn only replays the current route, so resume it as running.
             if (rootProcessing) fusion.resumeLatest();
         },

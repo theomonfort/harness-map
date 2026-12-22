@@ -47,6 +47,26 @@ function repoDir(repoHash) {
     return join(ARTIFACTS_DIR, repoHash);
 }
 
+// This session's records written before a reload, so the tracker does not count them again.
+export function readCallLog(sessionId, { dir = CALLS_DIR } = {}) {
+    let text;
+    try {
+        text = readFileSync(join(dir, `${sessionId}.jsonl`), "utf8");
+    } catch {
+        return [];
+    }
+    const out = [];
+    for (const line of text.split("\n")) {
+        if (!line.trim()) continue;
+        try {
+            out.push(JSON.parse(line));
+        } catch {
+            // A partially written line should not hide the others.
+        }
+    }
+    return out;
+}
+
 export function emptyUsage(repo, sessionId) {
     return { repoKey: repo.key, repoName: repo.name, sessionId, updatedAt: null, nodes: {}, edges: {}, extraNodes: {} };
 }
