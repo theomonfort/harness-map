@@ -13,7 +13,7 @@ export const SESSION_NODE = "session:session";
 
 export const REPLAY_EVENTS = [
     "user.message", "assistant.turn_start", "assistant.turn_end", "assistant.message", "assistant.idle", "session.idle", "abort", "session.shutdown",
-    "system.message", "system.notification", "tool.execution_start", "skill.invoked",
+    "system.message", "system.notification", "tool.execution_start", "tool.execution_complete", "skill.invoked",
     "subagent.started", "subagent.completed", "subagent.failed", "subagent.selected", "subagent.deselected",
     ...FUSION_EVENTS,
 ];
@@ -37,6 +37,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     const taskTargets = new Map(); // task toolCallId -> agent node id (before start)
     const taskCallers = new Map(); // task toolCallId -> parent actor
     const runningParents = new Map(); // running task toolCallId -> parent actor
+    const handledToolStarts = new Set(); // toolCallIds already handled by MCP or extension attribution
     let rootProcessing = false;
     let replaying = false;
     let selectedAgent = null;
@@ -275,6 +276,23 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         return id;
     }
 
+    function touchMcp(data, caller) {
+        const { mcpConfigServerName, mcpServerName, mcpServerDisplayName, mcpConfigSource } = data;
+        const known = (name) => {
+            if (!name) return false;
+            const id = nodeId("mcp", name);
+            return scanFor(sessionCwd).nodes.some((node) => node.id === id && isCopilotComponent(node));
+        };
+        const server = mcpConfigServerName ||
+            (known(mcpServerName) ? mcpServerName : null) ||
+            (known(mcpServerDisplayName) ? mcpServerDisplayName : null) ||
+            mcpServerName;
+        if (!norm(server)) return false;
+        const source = { user: "user", workspace: "repo", plugin: "plugin", builtin: "builtin" }[mcpConfigSource] || "runtime";
+        touch(nodeId("mcp", server), caller, ["mcp", server, { source, label: mcpServerDisplayName || server }]);
+        return true;
+    }
+
     function rememberExtra(id, kind, name, info = {}) {
         if (!usage.extraNodes[id]) {
             usage.extraNodes[id] = { id, kind, name, label: info.label || name, source: info.source || "runtime", plugin: info.plugin, description: info.description || "" };
@@ -383,6 +401,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 runningParents.clear();
                 taskTargets.clear();
                 taskCallers.clear();
+                handledToolStarts.clear();
                 broadcastAll();
                 break;
             case "subagent.selected": {
@@ -416,19 +435,20 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 if (CANVAS_TOOLS.has(d.toolName)) {
                     const id = args.extensionId ? extensionNode(args.extensionId) : resolveCanvasOwner(args.canvasId, args.instanceId);
                     if (id) touchInstruction(id, caller);
+                    if (d.toolCallId) handledToolStarts.add(d.toolCallId);
                     break;
                 }
                 const toolOwners = toolOwner.get(d.toolName);
                 if (toolOwners?.size === 1) {
                     touchInstruction(toolOwners.values().next().value, caller);
+                    if (d.toolCallId) handledToolStarts.add(d.toolCallId);
                     break;
                 }
-                const server = d.mcpConfigServerName || d.mcpServerName;
-                if (server) {
-                    const src = { user: "user", workspace: "repo", plugin: "plugin", builtin: "builtin" }[d.mcpConfigSource] || "runtime";
-                    touch(nodeId("mcp", server), caller, ["mcp", server, { source: src, label: d.mcpServerDisplayName || server }]);
-                } else if (d.toolName === "task") {
-                    const args = d.arguments || {};
+                if (touchMcp(d, caller)) {
+                    if (d.toolCallId) handledToolStarts.add(d.toolCallId);
+                    break;
+                }
+                if (d.toolName === "task") {
                     const id = agentNodeFor(args.agent_type);
                     if (id) {
                         taskTargets.set(d.toolCallId, id);
@@ -436,6 +456,12 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                         touch(id, caller, ["agent", args.agent_type, { source: "runtime" }]);
                     }
                 }
+                break;
+            }
+            case "tool.execution_complete": {
+                // VS Code can supply MCP server metadata only on completion.
+                if (handledToolStarts.delete(d.toolCallId)) break;
+                if (d.mcpConfigServerName || d.mcpServerName || d.mcpServerDisplayName) touchMcp(d, callerOf(event));
                 break;
             }
             case "skill.invoked": {

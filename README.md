@@ -48,7 +48,8 @@ Open** from the Command Palette. The panel has the same views as the canvas.
 It follows the newest Copilot agent session for that repository, preferring
 sessions started in VS Code, and switches when a newer one starts. Session,
 subagent, Activity, This Turn and Fusion data come from that session's
-`events.jsonl` under `$COPILOT_HOME/session-state/`. Without a recent session
+`events.jsonl` under `$COPILOT_HOME/session-state/`. MCP activity appears when the
+start or completion event identifies the server. Without a recent session
 the panel shows the inventory and "No agent session". **Open in Editor** and
 **Architecture** open in VS Code beside the panel. Click **Refresh** after
 changing configuration. Fusion shows the model mode recorded in the session log.

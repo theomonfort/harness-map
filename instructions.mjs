@@ -1,6 +1,7 @@
 // Instruction tracking: works out which instruction files are in force or read.
 import { readFileSync, existsSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { COPILOT_HOME, isCopilotComponent, nodeId, parseFrontmatter, scanHarness } from "./scan.mjs";
 
 function globToRegExp(glob) {
@@ -124,8 +125,16 @@ export function editedPaths(toolName, args = {}) {
 }
 
 export function readPaths(toolName, args = {}) {
-    if (!["view", "read", "read_file", "rtk"].includes(toolName)) return [];
-    return ["path", "filePath", "file_path"].map((k) => args[k]).filter((v) => typeof v === "string");
+    if (!["view", "read", "read_file", "readFile", "vscode_readFile", "rtk"].includes(toolName)) return [];
+    return [args.path, args.filePath, args.file_path, args.uri].flatMap((value) => {
+        if (typeof value !== "string" || !value) return [];
+        if (!value.startsWith("file:")) return [value];
+        try {
+            return [fileURLToPath(value)];
+        } catch {
+            return [];
+        }
+    });
 }
 
 function readPriorEvents(sessionId, shouldRead) {

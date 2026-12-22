@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { createEventTail, createHarnessHost, createSessionFinder, webviewHtml } from "./host.mjs";
 
 function fixture(t) {
@@ -64,6 +65,50 @@ test("VS Code host follows a session's subagents from its event log", async (t) 
     state = states.at(-1);
     assert.deepEqual(state.live.running, ["session:session"]);
     assert.equal((await host.request("fusion")).status, 200);
+});
+
+test("VS Code host attributes completed MCP calls and native instruction reads", async (t) => {
+    const { root, sessions, addSession } = fixture(t);
+    const instruction = ".github/instructions/frontend rules.instructions.md";
+    mkdirSync(join(root, ".github", "instructions"), { recursive: true });
+    writeFileSync(join(root, instruction), "---\napplyTo: '**/*.tsx'\n---\n");
+    mkdirSync(join(root, ".vscode"));
+    writeFileSync(join(root, ".vscode", "mcp.json"), '{"servers":{"context7":{"url":"https://example.test/mcp"}}}');
+    writeFileSync(join(root, ".mcp.json"), '{"mcpServers":{"excalidraw":{"url":"https://example.test/mcp"}}}');
+
+    addSession("live", root, "vscode-agent-host", [
+        { type: "user.message", data: { content: "hi" } },
+        { type: "tool.execution_start", data: { toolName: "context7-resolve-library-id", toolCallId: "resolve" } },
+        { type: "tool.execution_complete", data: { toolCallId: "resolve", success: true, mcpServerName: "Context7" } },
+        { type: "tool.execution_start", data: { toolName: "excalidraw-list", toolCallId: "list", mcpConfigServerName: "excalidraw" } },
+        { type: "tool.execution_complete", data: { toolCallId: "list", success: true, mcpServerName: "excalidraw" } },
+        { type: "tool.execution_start", data: { toolName: "vscode_readFile", toolCallId: "read", arguments: { filePath: pathToFileURL(join(root, instruction)).href } } },
+        { type: "subagent.started", agentId: "child", data: { agentName: "explore", toolCallId: "task" } },
+        { type: "tool.execution_start", agentId: "child", data: { toolName: "context7-query-docs", toolCallId: "query" } },
+    ]);
+    let state;
+    const host = createHarnessHost(root, {
+        post: (message) => { if (message.type === "state") state = message.state; },
+        sessionDir: sessions, eventPollMs: 20,
+    });
+    t.after(() => host.dispose());
+
+    const instructionId = state.nodes.find((node) => node.path === join(root, instruction)).id;
+    assert.equal(state.live.nodes[instructionId]?.observed, 1);
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 1);
+    assert.equal(state.live.nodes["mcp:excalidraw"]?.count, 1);
+
+    const events = [
+        { type: "tool.execution_complete", agentId: "child", data: { toolCallId: "query", success: true, mcpServerName: "vscode-runtime-id", mcpServerDisplayName: "context7" } },
+        { type: "user.message", data: { content: "next turn" } },
+        { type: "tool.execution_start", data: { toolName: "readFile", toolCallId: "read-again", arguments: { filePath: instruction } } },
+    ];
+    appendFileSync(join(sessions, "live", "events.jsonl"), events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    for (let i = 0; i < 50 && state.live.nodes[instructionId]?.observed !== 2; i++) await sleep(20);
+    assert.equal(state.live.nodes[instructionId]?.observed, 2);
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
+    assert.equal(state.live.edges["agent:explore|mcp:context7"]?.count, 1);
+    assert.equal(state.live.nodes["mcp:vscode-runtime-id"], undefined);
 });
 
 test("the shared UI keeps its script and styles under the webview CSP", () => {
