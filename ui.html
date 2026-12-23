@@ -124,6 +124,8 @@ main { padding: 8px 12px 12px; }
 .tile.unrelated:not(.s-run):not(.s-turn) { background: var(--wash); opacity: .6; }
 .connection-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; margin: 0 0 5px; color: var(--muted); font-size: 11px; }
 .connection-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#connection-text { display: flex; }
+.connection-bar .connection-meta { flex-shrink: 0; overflow: visible; }
 .connection-bar button { background: transparent; border: 0; color: var(--blue); padding: 4px 0 4px 8px; font-size: 11px; flex-shrink: 0; }
 .empty { margin: 0; padding: 10px 0; font-size: 11px; color: var(--muted); }
 .footnote { margin: 6px 0 0; color: var(--muted); font-size: 10px; }
@@ -1201,8 +1203,8 @@ function highlight() {
   }
   const text = document.getElementById("connection-text");
   if (!text) return;
-  text.textContent = !id ? "Select a tile to see who uses it and what it connects to."
-    : `${nodeFor(id)?.label || id}: ${edges.filter((edge) => edge.to === id).length} incoming / ${edges.filter((edge) => edge.from === id).length} outgoing${selectedId ? " / pinned" : ""}`;
+  text.innerHTML = !id ? "Select a tile to see who uses it and what it connects to."
+    : `<span>${esc(nodeFor(id)?.label || id)}</span><span class="connection-meta">: ${edges.filter((edge) => edge.to === id).length} incoming / ${edges.filter((edge) => edge.from === id).length} outgoing${selectedId ? " / pinned" : ""}</span>`;
 }
 function relationHtml(title, edges, direction) {
   return `<div class="relations"><h3>${title} (${edges.length})</h3>${edges.length ? edges.map((edge) => {

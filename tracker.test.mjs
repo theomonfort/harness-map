@@ -45,3 +45,27 @@ test("canvas tracker counts hook calls live once and does not recount them after
     reloaded.onEvent(start("s3", "skill", { skill: "demo-skill" }));
     assert.equal(count(reloaded, "skill:demo-skill"), 1);
 });
+
+test("skills exposed by MCP servers count on the server card, not as skills", (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "harness-map-tracker-")));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync("git", ["init", "-q", root]);
+    writeFileSync(join(root, ".mcp.json"), '{"mcpServers":{"context7":{"url":"https://example.test/mcp"}}}');
+    const tracker = createTracker({ cwd: root, persist: false });
+    tracker.start(`harness-map-mcp-skill-${process.pid}`);
+    tracker.restore([]);
+    const start = (toolCallId, skill) => ({ type: "tool.execution_start", data: { toolCallId, toolName: "skill", arguments: { skill } } });
+    const hashed = `mcp1:${Buffer.from("sha256:5c4a4f2c37402c1a").toString("hex")}`;
+    tracker.onEvent({ type: "user.message", timestamp: new Date().toISOString(), data: { content: "hi" } });
+    tracker.onEvent(start("k1", "mcp:context7:context7-mcp"));
+    tracker.onEvent({ type: "skill.invoked", data: { name: "mcp:context7:context7-mcp", source: "mcp" } });
+    tracker.onEvent(start("k2", hashed));
+    tracker.onEvent({ type: "skill.invoked", data: { name: hashed, source: "mcp", mcpOrigin: { serverName: "context7", uri: "skill://context7/SKILL.md" } } });
+    tracker.onEvent(start("k3", `mcp1:${"ab".repeat(20)}`)); // unknown server: dropped
+    tracker.onEvent(start("k4", "demo-skill"));
+    const state = tracker.buildState();
+    const skills = Object.keys(state.live.nodes).filter((id) => id.startsWith("skill:"));
+    assert.deepEqual(skills, ["skill:demo-skill"]);
+    assert.ok(!state.nodes.some((node) => node.kind === "skill" && /^mcp\d*:/.test(node.name)));
+    assert.equal(state.live.nodes["mcp:context7"]?.count, 2);
+});

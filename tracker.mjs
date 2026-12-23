@@ -85,6 +85,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
     const learnedServers = new Map(); // normalized server prefix -> server name, learned from prefixed tool names
     const handledCalls = new Set(); // toolCallIds whose skill, read, agent or extension use is counted (hook or log, first wins)
     const pendingSkills = new Map(); // "caller|skill" -> skill calls counted this turn before their skill.invoked
+    const pendingMcpSkills = new Map(); // "caller|name" -> per MCP skill call, whether its server was counted
     let turnStartedAt = null; // root user.message timestamp, to keep older hook records out of This Turn
     let quietTurn = false;
     let rootProcessing = false;
@@ -324,6 +325,21 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         return id;
     }
 
+    // Skills that MCP servers expose (source "mcp") are named mcp:<server>:<skill>, or mcp1:<hex of a
+    // sha256 digest> when the host hashes the identity. Their use belongs on the server card.
+    function mcpSkillOrigin(name, data = {}) {
+        if (typeof name !== "string" || !name) return null;
+        const origin = data.mcpOrigin && typeof data.mcpOrigin === "object" ? data.mcpOrigin : null;
+        if (data.source !== "mcp" && !origin && !/^mcp\d*:/i.test(name)) return null;
+        return { server: str(origin?.serverName) || /^mcp:([^:]+):/i.exec(name)?.[1] || null };
+    }
+
+    function queueMcpSkill(key, counted) {
+        const queued = pendingMcpSkills.get(key) || [];
+        queued.push(counted);
+        pendingMcpSkills.set(key, queued);
+    }
+
     function touchMcp(data, caller) {
         const { mcpConfigServerName, mcpServerName, mcpServerDisplayName, mcpConfigSource } = data;
         const known = (name) => {
@@ -404,7 +420,11 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
         const name = data.toolName;
         if (fresh) {
             for (const p of target.paths || []) for (const id of instr.readBy(p)) touchInstruction(id, caller);
-            if (target.skill) {
+            const mcpSkill = target.skill && mcpSkillOrigin(target.skill);
+            if (mcpSkill) {
+                const counted = !!mcpSkill.server && touchMcp({ mcpConfigServerName: mcpSkill.server }, caller);
+                if (!quietTurn) queueMcpSkill(`${caller}|${target.skill}`, counted);
+            } else if (target.skill) {
                 const id = nodeId("skill", target.skill);
                 const key = `${caller}|${id}`;
                 if (!quietTurn) pendingSkills.set(key, (pendingSkills.get(key) || 0) + 1);
@@ -496,6 +516,7 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 instrTurn.clear();
                 matchingInstructions.clear();
                 pendingSkills.clear();
+                pendingMcpSkills.clear();
                 if (typeof event.timestamp === "string") turnStartedAt = event.timestamp;
                 for (const ext of openCanvasExtensions(d.transformedContent || d.content)) touchExtension(ext, SESSION_NODE);
                 broadcastAll();
@@ -604,6 +625,14 @@ export function createTracker({ cwd, onChange = () => {}, persist = true, countR
                 break;
             }
             case "skill.invoked": {
+                const mcpSkill = mcpSkillOrigin(d.name, d);
+                if (mcpSkill) {
+                    const caller = callerOf(event);
+                    const queued = pendingMcpSkills.get(`${caller}|${d.name}`);
+                    const counted = queued?.length ? queued.shift() : false;
+                    if (!counted && mcpSkill.server) touchMcp({ mcpConfigServerName: mcpSkill.server }, caller);
+                    break;
+                }
                 const src = { project: "repo", inherited: "repo", "personal-copilot": "user", "personal-agents": "user", "personal-claude": "user", plugin: "plugin", builtin: "builtin" }[d.source] || "runtime";
                 const caller = callerOf(event);
                 const id = nodeId("skill", d.name);

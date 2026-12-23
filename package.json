@@ -2,7 +2,7 @@
   "name": "harness-map",
   "displayName": "Harness Map",
   "description": "Explore a local repository's agent harness in VS Code.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "theomonfort",
   "repository": {
     "type": "git",
